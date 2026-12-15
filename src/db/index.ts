@@ -29,6 +29,8 @@ export function getDb(): Database {
     throw new Error("DATABASE_URL is not set");
   }
 
+  // DATABASE_URL should be the Neon pooled connection string (-pooler host).
+  // prepare: false keeps queries compatible with PgBouncer transaction pooling.
   const sql = postgres(url, {
     max: 5,
     idle_timeout: 20,

@@ -44,10 +44,12 @@ export async function DatabaseStatus() {
           </code>
         </p>
         <p>
-          Start the database with{" "}
+          Set{" "}
           <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
-            docker compose up -d
-          </code>
+            DATABASE_URL
+          </code>{" "}
+          to your Neon pooled connection string in{" "}
+          <code className="rounded bg-muted px-1.5 py-0.5 text-xs">.env</code>
           , then apply migrations with{" "}
           <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
             pnpm db:migrate

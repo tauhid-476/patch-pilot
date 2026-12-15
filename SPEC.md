@@ -7,7 +7,7 @@ Build a full-stack AI engineering platform that connects to GitHub repositories,
 ## 2. Tech Stack (Strict)
 
 - **Framework:** Next.js (App Router, TypeScript, strict mode), Tailwind CSS, Shadcn UI
-- **Database & ORM:** PostgreSQL with `pgvector` extension + Drizzle ORM
+- **Database & ORM:** Neon Postgres (Lakebase Postgres) with the `pgvector` extension + Drizzle ORM (pooled connection at runtime, direct connection for migrations)
 - **Background Jobs / Orchestration:** Inngest (durable step functions, retries, concurrency limits)
 - **AI / Agent Layer:** Vercel AI SDK (`ai` v7.x) using `ToolLoopAgent` / `generateText` with Zod `inputSchema`, `stopWhen` (`isStepCount`), and `prepareStep` for deterministic tool-calling settings
 - **Code Execution Sandbox:** E2B (`e2b` TypeScript SDK) using `sandbox.commands.run()` (do NOT use the deprecated `sandbox.git` module)
@@ -24,7 +24,7 @@ Build a full-stack AI engineering platform that connects to GitHub repositories,
 - Clones/fetches repo files (ignoring `node_modules`, `dist`, `.git`, lockfiles, binaries).
 - Parses supported files (`.ts`, `.tsx`, `.js`, `.py`) via `web-tree-sitter` into logical AST chunks (functions, classes, methods, exported blocks) with metadata: `filePath`, `symbolName`, `startLine`, `endLine`, `language`.
 - Falls back to sliding-window line chunking for unsupported text files.
-- Generates embeddings for each chunk and upserts into PostgreSQL (`code_chunks` table) with both a `vector(1536)` column (HNSW index) and a `tsvector` column (GIN index) for hybrid search.
+- Generates embeddings for each chunk and upserts into Neon Postgres (`code_chunks` table) with both a `vector(1536)` column (HNSW index) and a `tsvector` column (GIN index) for hybrid search.
 - Supports incremental re-indexing: hash each file (`sha256`) and only re-chunk/re-embed modified files.
 
 ### Pipeline B: Hybrid RAG + PR Review Agent (Inngest)
@@ -74,7 +74,7 @@ Define normalized tables in `src/db/schema.ts`:
 - **Idempotency:** Deduplicate GitHub webhooks by `deliveryId` + `commitSha`.
 - **Security:** Never inject raw GitHub tokens into LLM prompts; pass credentials only to sandbox shell commands when cloning private repos, and redact secrets from saved `sandboxLogs`.
 - **Resilience:** All external calls (GitHub, LLM, E2B) must have explicit timeouts and structured error logging.
-- **Environment:** Provide a complete `.env.example` and a `docker-compose.yml` running `pgvector/pgvector:pg16` for instant local setup.
+- **Environment:** Provide a complete `.env.example` and documented Neon setup: a Neon project with `pgvector` enabled via the initial migration, `DATABASE_URL` (pooled) for runtime, and `DATABASE_URL_UNPOOLED` (direct) for migrations. Use Neon branches for local/preview databases; credentials stay in `.env` and are never committed.
 
 ## 6. Execution Instructions for the Agent
 
