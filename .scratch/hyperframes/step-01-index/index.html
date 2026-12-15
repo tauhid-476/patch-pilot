@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=960, height=720" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --bg: #0b0e12;
+        --panel: #11161d;
+        --border: rgba(245, 244, 238, 0.12);
+        --lime: #d4f24e;
+        --agent: #8fb8ff;
+        --ink: #f5f4ee;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 960px;
+        height: 720px;
+        overflow: hidden;
+        background: var(--bg);
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        background: var(--bg);
+      }
+      .bg-glow {
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(circle at 50% 50%, rgba(212, 242, 78, 0.08), transparent 58%),
+          radial-gradient(circle at 78% 66%, rgba(143, 184, 255, 0.06), transparent 48%),
+          #0b0e12;
+      }
+      .stage {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 64px;
+      }
+      .canvas {
+        position: relative;
+        width: 832px;
+        height: 540px;
+      }
+      .wires {
+        position: absolute;
+        inset: 0;
+        width: 832px;
+        height: 540px;
+      }
+      .node {
+        position: absolute;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .file-node {
+        left: 24px;
+        top: 130px;
+        width: 210px;
+        height: 280px;
+        flex-direction: column;
+        gap: 20px;
+        padding: 28px;
+        overflow: hidden;
+      }
+      .scan-glow {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: -40px;
+        height: 44px;
+        background: linear-gradient(180deg, transparent, rgba(212, 242, 78, 0.28), transparent);
+        border-bottom: 2px solid rgba(212, 242, 78, 0.85);
+      }
+      .code-bars {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .cbar {
+        height: 10px;
+        border-radius: 99px;
+        background: rgba(245, 244, 238, 0.14);
+      }
+      .cbar.hi {
+        background: rgba(212, 242, 78, 0.72);
+      }
+      .ast-node {
+        left: 336px;
+        top: 195px;
+        width: 150px;
+        height: 150px;
+        border-radius: 26px;
+        border-color: rgba(212, 242, 78, 0.4);
+        box-shadow: 0 0 48px rgba(212, 242, 78, 0.08);
+      }
+      .vec-node {
+        right: 24px;
+        top: 70px;
+        width: 210px;
+        height: 170px;
+        border-color: rgba(212, 242, 78, 0.3);
+        flex-direction: column;
+        gap: 18px;
+      }
+      .fts-node {
+        right: 24px;
+        bottom: 70px;
+        width: 210px;
+        height: 170px;
+        border-color: rgba(143, 184, 255, 0.3);
+        flex-direction: column;
+        gap: 18px;
+      }
+      .eq-bars {
+        display: flex;
+        align-items: flex-end;
+        gap: 10px;
+        height: 48px;
+      }
+      .eq-bar {
+        width: 12px;
+        border-radius: 99px;
+        background: var(--lime);
+        transform-origin: bottom center;
+      }
+      .db-layers {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        width: 96px;
+      }
+      .db-layer {
+        height: 12px;
+        border-radius: 99px;
+        background: rgba(143, 184, 255, 0.26);
+        border: 1px solid rgba(143, 184, 255, 0.65);
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="6"
+      data-fps="30"
+      data-width="960"
+      data-height="720"
+    >
+      <div id="bg-glow" class="bg-glow" data-layout-ignore="true"></div>
+      <div id="stage" class="clip stage" data-start="0" data-duration="6" data-track-index="0">
+        <div class="canvas">
+          <svg class="wires" viewBox="0 0 832 540" data-layout-ignore="true">
+            <path
+              id="path-in"
+              d="M 234 270 L 336 270"
+              fill="none"
+              stroke="rgba(212,242,78,0.22)"
+              stroke-width="2.5"
+            />
+            <path
+              id="path-vec"
+              d="M 486 254 C 544 254, 536 155, 598 155"
+              fill="none"
+              stroke="rgba(212,242,78,0.22)"
+              stroke-width="2.5"
+            />
+            <path
+              id="path-fts"
+              d="M 486 286 C 544 286, 536 385, 598 385"
+              fill="none"
+              stroke="rgba(143,184,255,0.22)"
+              stroke-width="2.5"
+            />
+            <path
+              id="flow-in"
+              d="M 234 270 L 336 270"
+              fill="none"
+              stroke="#d4f24e"
+              stroke-width="3"
+              stroke-linecap="round"
+              stroke-dasharray="28 110"
+            />
+            <path
+              id="flow-vec"
+              d="M 486 254 C 544 254, 536 155, 598 155"
+              fill="none"
+              stroke="#d4f24e"
+              stroke-width="3"
+              stroke-linecap="round"
+              stroke-dasharray="32 160"
+            />
+            <path
+              id="flow-fts"
+              d="M 486 286 C 544 286, 536 385, 598 385"
+              fill="none"
+              stroke="#8fb8ff"
+              stroke-width="3"
+              stroke-linecap="round"
+              stroke-dasharray="32 160"
+            />
+          </svg>
+
+          <!-- Source code file icon -->
+          <div id="file-node" class="node file-node">
+            <div id="scan-glow" class="scan-glow" data-layout-ignore="true"></div>
+            <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#f5f4ee" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" data-layout-ignore="true">
+              <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1" />
+              <path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1" />
+            </svg>
+            <div class="code-bars">
+              <div class="cbar" style="width: 70%"></div>
+              <div id="cb-hi-1" class="cbar hi" style="width: 92%"></div>
+              <div id="cb-hi-2" class="cbar hi" style="width: 78%"></div>
+              <div class="cbar" style="width: 56%"></div>
+            </div>
+          </div>
+
+          <!-- AST chunk splitter icon -->
+          <div id="ast-node" class="node ast-node">
+            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#d4f24e" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" data-layout-ignore="true">
+              <rect x="16" y="16" width="6" height="6" rx="1" />
+              <rect x="2" y="16" width="6" height="6" rx="1" />
+              <rect x="9" y="2" width="6" height="6" rx="1" />
+              <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" />
+              <path d="M12 12V8" />
+            </svg>
+          </div>
+
+          <!-- Vector embeddings icon -->
+          <div id="vec-node" class="node vec-node">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#d4f24e" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" data-layout-ignore="true">
+              <path d="M12 3l1.9 5.8L20 10.7l-5.8 1.9L12 18.4l-1.9-5.8L4 10.7l5.8-1.9z" />
+            </svg>
+            <div class="eq-bars">
+              <div class="eq-bar" style="height: 22px"></div>
+              <div class="eq-bar" style="height: 44px"></div>
+              <div class="eq-bar" style="height: 30px"></div>
+              <div class="eq-bar" style="height: 48px"></div>
+              <div class="eq-bar" style="height: 28px"></div>
+            </div>
+          </div>
+
+          <!-- Full-text database icon -->
+          <div id="fts-node" class="node fts-node">
+            <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#8fb8ff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" data-layout-ignore="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M21 21l-4.3-4.3" />
+            </svg>
+            <div class="db-layers">
+              <div class="db-layer" style="width: 100%"></div>
+              <div class="db-layer" style="width: 78%"></div>
+              <div class="db-layer" style="width: 88%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const tl = gsap.timeline({ paused: true });
+
+      tl.fromTo(
+        "#scan-glow",
+        { y: -10, opacity: 0.25 },
+        { y: 295, opacity: 0.95, duration: 2.3, ease: "sine.inOut" },
+        0
+      )
+        .fromTo(
+          "#cb-hi-1, #cb-hi-2",
+          { opacity: 0.35, scaleX: 0.72 },
+          { opacity: 1, scaleX: 1, duration: 0.9, stagger: 0.2, ease: "power2.out" },
+          0.6
+        )
+        .fromTo(
+          "#flow-in",
+          { strokeDashoffset: 138 },
+          { strokeDashoffset: -138, duration: 2.2, ease: "sine.inOut" },
+          0.9
+        )
+        .fromTo(
+          "#ast-node",
+          { scale: 0.94, opacity: 0.65 },
+          { scale: 1, opacity: 1, duration: 1.0, ease: "power2.out" },
+          1.3
+        )
+        .fromTo(
+          "#flow-vec, #flow-fts",
+          { strokeDashoffset: 192 },
+          { strokeDashoffset: -192, duration: 2.6, ease: "sine.inOut" },
+          1.9
+        )
+        .fromTo(
+          ".eq-bar",
+          { scaleY: 0.25 },
+          { scaleY: 1, duration: 1.1, stagger: 0.1, ease: "sine.out" },
+          2.6
+        )
+        .fromTo(
+          ".db-layer",
+          { opacity: 0.35, scaleX: 0.7 },
+          { opacity: 1, scaleX: 1, duration: 0.9, stagger: 0.14, ease: "sine.out" },
+          2.8
+        )
+        .to(
+          "#ast-node",
+          { scale: 0.98, duration: 1.4, ease: "sine.inOut" },
+          4.4
+        )
+        .to(
+          "#scan-glow",
+          { y: -10, opacity: 0.25, duration: 1.3, ease: "sine.inOut" },
+          4.5
+        );
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

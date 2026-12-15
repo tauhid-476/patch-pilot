@@ -1,0 +1,9 @@
+{
+  "duration": 6,
+  "assertions": [
+    { "kind": "appearsBy", "selector": "#sandbox-box", "bySec": 0.5 },
+    { "kind": "staysInFrame", "selector": "#sandbox-box" },
+    { "kind": "staysInFrame", "selector": "#seal-ring" },
+    { "kind": "keepsMoving", "withinSelector": "#stage" }
+  ]
+}

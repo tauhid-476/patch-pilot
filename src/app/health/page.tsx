@@ -4,7 +4,7 @@ import { DatabaseStatus } from "@/components/database-status";
 import { Button } from "@/components/ui/button";
 
 export const metadata = {
-  title: "Health · PatchPilot",
+  title: "Health",
 };
 
 export default async function HealthPage() {

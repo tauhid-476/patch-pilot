@@ -1,0 +1,99 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
+import { SectionLabel } from "@/components/brand/blueprint";
+import { requireServerSession } from "@/lib/session";
+
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Dashboard",
+  description: "Authenticated PatchPilot engineering workspace.",
+};
+
+const emptyMetrics = [
+  { label: "Connected repos", value: "0" },
+  { label: "Reviews run", value: "0" },
+  { label: "Verified fixes", value: "0" },
+  { label: "BYOK keys", value: "0" },
+];
+
+export default async function DashboardPage() {
+  const session = await requireServerSession();
+
+  return (
+    <div className="space-y-8">
+      <div className="flex flex-col gap-3 border-b border-paper/10 pb-6 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <SectionLabel className="text-signal-400">Overview</SectionLabel>
+          <h1 className="mt-3 text-2xl font-semibold tracking-[-0.03em] text-paper-50 sm:text-3xl">
+            Welcome, {session.user.name}
+          </h1>
+          <p className="mt-1.5 text-sm text-ink-400">
+            Authenticated as{" "}
+            <span className="font-mono text-xs text-ink-300">
+              {session.user.email}
+            </span>
+          </p>
+        </div>
+
+        <Link
+          href="/health"
+          className="btn-hex inline-flex h-9 w-fit items-center gap-2 bg-ink-850 px-5 font-mono text-[11px] uppercase tracking-[0.14em] text-paper-50 transition-colors hover:bg-ink-800"
+        >
+          System health
+          <ArrowRight className="size-3.5" />
+        </Link>
+      </div>
+
+      {/* 4-cell Metrics Bar */}
+      <section
+        aria-label="Workspace metrics"
+        className="grid grid-cols-2 border border-paper/10 bg-ink-900 sm:grid-cols-4 sm:divide-x sm:divide-paper/10"
+      >
+        {emptyMetrics.map((metric) => (
+          <div
+            key={metric.label}
+            className="border-b border-paper/10 p-5 sm:border-b-0"
+          >
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-400">
+              {metric.label}
+            </p>
+            <p className="mt-2 font-mono text-2xl font-semibold text-paper-50">
+              {metric.value}
+            </p>
+          </div>
+        ))}
+      </section>
+
+      {/* Upcoming vertical slice cards */}
+      <section className="grid gap-5 md:grid-cols-2">
+        <div className="border border-paper/10 bg-ink-900 p-6">
+          <p className="mono-label text-[10px] text-agent">
+            [ Next · Ticket 03 ]
+          </p>
+          <h2 className="mt-3 text-lg font-medium tracking-[-0.02em] text-paper-50">
+            BYOK Credentials Vault
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed text-ink-400">
+            Store encrypted LLM, embeddings, and E2B sandbox keys with live
+            connection validation.
+          </p>
+        </div>
+
+        <div className="border border-paper/10 bg-ink-900 p-6">
+          <p className="mono-label text-[10px] text-signal-400">
+            [ Next · Ticket 04 ]
+          </p>
+          <h2 className="mt-3 text-lg font-medium tracking-[-0.02em] text-paper-50">
+            Connect a GitHub Repository
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed text-ink-400">
+            Install the PatchPilot GitHub App to index AST chunks and run
+            sandbox-verified PR reviews.
+          </p>
+        </div>
+      </section>
+    </div>
+  );
+}

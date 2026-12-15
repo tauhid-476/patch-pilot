@@ -1,0 +1,10 @@
+{
+  "duration": 6,
+  "assertions": [
+    { "kind": "appearsBy", "selector": "#file-node", "bySec": 0.5 },
+    { "kind": "staysInFrame", "selector": "#ast-node" },
+    { "kind": "staysInFrame", "selector": "#vec-node" },
+    { "kind": "staysInFrame", "selector": "#fts-node" },
+    { "kind": "keepsMoving", "withinSelector": "#stage" }
+  ]
+}

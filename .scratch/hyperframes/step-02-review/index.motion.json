@@ -1,0 +1,9 @@
+{
+  "duration": 6,
+  "assertions": [
+    { "kind": "appearsBy", "selector": "#lane-top", "bySec": 0.5 },
+    { "kind": "staysInFrame", "selector": "#fusion-ring" },
+    { "kind": "staysInFrame", "selector": "#finding-card" },
+    { "kind": "keepsMoving", "withinSelector": "#stage" }
+  ]
+}

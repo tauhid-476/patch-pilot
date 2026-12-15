@@ -1,0 +1,9 @@
+{
+  "duration": 6,
+  "assertions": [
+    { "kind": "appearsBy", "selector": "#n-top", "bySec": 0.5 },
+    { "kind": "before", "a": "#c-bot", "b": "#c-user" },
+    { "kind": "staysInFrame", "selector": "#center-card" },
+    { "kind": "keepsMoving", "withinSelector": "#stage" }
+  ]
+}

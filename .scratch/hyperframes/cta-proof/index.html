@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1000, height=800" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --bg: #090b0d;
+        --paper: #f5f4ee;
+        --paper-ink: #1b1e21;
+        --paper-muted: #524f45;
+        --ink-muted: #a6b0bb;
+        --lime: #d4f24e;
+        --lime-dark: #445304;
+        --coral: #ff7b6b;
+        --coral-bg: rgba(255, 123, 107, 0.22);
+        --lime-bg: rgba(212, 242, 78, 0.28);
+        --font-sans: "Inter", sans-serif;
+        --font-mono: "JetBrains Mono", monospace;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1000px;
+        height: 800px;
+        overflow: hidden;
+        background: var(--bg);
+        font-family: var(--font-sans);
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        background: var(--bg);
+      }
+      .bg-plate {
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(circle at 50% 50%, rgba(212, 242, 78, 0.08), transparent 56%),
+          #090b0d;
+      }
+      .stage {
+        position: absolute;
+        inset: 0;
+      }
+      .wires {
+        position: absolute;
+        inset: 0;
+        width: 1000px;
+        height: 800px;
+        pointer-events: none;
+      }
+
+      /* Surrounding 6 DIFF skeleton blocks */
+      .diff-node {
+        position: absolute;
+        width: 104px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        transform: translate(-50%, -50%);
+      }
+      .diff-stack {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .sk-bar {
+        height: 9px;
+        width: 100%;
+        border-radius: 1px;
+      }
+      .sk-del {
+        background: rgba(255, 123, 107, 0.72);
+      }
+      .sk-add {
+        background: rgba(212, 242, 78, 0.78);
+      }
+      .diff-lbl {
+        font-family: var(--font-mono);
+        font-size: 21px;
+        letter-spacing: 0.14em;
+        color: var(--ink-muted);
+      }
+
+      /* Ring coordinates matching reference hex layout */
+      .pos-top { left: 500px; top: 82px; }
+      .pos-tl { left: 118px; top: 212px; }
+      .pos-tr { left: 882px; top: 212px; }
+      .pos-bl { left: 118px; top: 588px; }
+      .pos-br { left: 882px; top: 588px; }
+      .pos-bot { left: 500px; top: 718px; }
+
+      /* Center PR comment & skeleton diff card */
+      .center-card {
+        position: absolute;
+        left: 195px;
+        top: 190px;
+        width: 610px;
+        background: var(--paper);
+        color: var(--paper-ink);
+        border: 1px solid rgba(27, 30, 33, 0.22);
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+      }
+      .card-file {
+        padding: 16px 22px;
+        font-family: var(--font-mono);
+        font-size: 22px;
+        font-weight: 600;
+        color: var(--paper-ink);
+        border-bottom: 1px solid rgba(27, 30, 33, 0.12);
+      }
+      .diff-rows {
+        display: flex;
+        flex-direction: column;
+      }
+      .drow {
+        display: flex;
+        align-items: center;
+        height: 44px;
+      }
+      .drow-del {
+        background: rgba(255, 123, 107, 0.16);
+      }
+      .drow-add {
+        background: rgba(185, 217, 47, 0.26);
+      }
+      .gutter {
+        width: 78px;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: var(--font-mono);
+        font-size: 21px;
+        font-weight: 700;
+      }
+      .gutter-del {
+        background: rgba(255, 123, 107, 0.45);
+        color: #5c130b;
+      }
+      .gutter-add {
+        background: rgba(185, 217, 47, 0.6);
+        color: #1c2402;
+      }
+      .drow-body {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 0 20px;
+      }
+      .sign {
+        font-family: var(--font-mono);
+        font-size: 22px;
+        font-weight: 700;
+        color: var(--paper-ink);
+      }
+      .line-sk {
+        height: 12px;
+        border-radius: 2px;
+      }
+      .line-sk-del {
+        background: rgba(165, 53, 42, 0.34);
+      }
+      .line-sk-add {
+        background: rgba(78, 94, 7, 0.36);
+      }
+
+      /* Comment thread */
+      .comments {
+        padding: 20px 22px 22px;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        background: #fbfaf6;
+        border-top: 1px solid rgba(27, 30, 33, 0.12);
+      }
+      .comment-item {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .comment-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .avatar-pp {
+        width: 30px;
+        height: 30px;
+        background: var(--lime);
+        border: 1px solid rgba(27, 30, 33, 0.25);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .avatar-user {
+        width: 30px;
+        height: 30px;
+        background: #1b2026;
+        color: var(--lime);
+        font-family: var(--font-mono);
+        font-size: 21px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .author {
+        font-size: 22px;
+        font-weight: 700;
+        color: var(--paper-ink);
+      }
+      .meta {
+        font-family: var(--font-mono);
+        font-size: 21px;
+        color: var(--paper-muted);
+      }
+      .comment-text {
+        font-size: 22px;
+        line-height: 1.35;
+        color: var(--paper-ink);
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="6"
+      data-fps="30"
+      data-width="1000"
+      data-height="800"
+    >
+      <div class="bg-plate" data-layout-ignore="true"></div>
+      <div id="stage" class="clip stage" data-start="0" data-duration="6" data-track-index="0">
+        <svg class="wires" viewBox="0 0 1000 800" data-layout-ignore="true">
+          <g fill="none" stroke="rgba(166,176,187,0.28)" stroke-width="1.5" stroke-dasharray="6 6">
+            <path d="M 500 82 L 118 212 L 118 588 L 500 718 L 882 588 L 882 212 Z" />
+            <path d="M 500 116 L 500 190" />
+            <path d="M 142 238 L 240 270" />
+            <path d="M 858 238 L 760 270" />
+            <path d="M 142 562 L 240 530" />
+            <path d="M 858 562 L 760 530" />
+            <path d="M 500 682 L 500 610" />
+          </g>
+          <g
+            id="wire-pulse"
+            fill="none"
+            stroke="rgba(212,242,78,0.65)"
+            stroke-width="2"
+            stroke-dasharray="18 24"
+          >
+            <path d="M 142 238 L 240 270" />
+            <path d="M 858 562 L 760 530" />
+            <path d="M 500 116 L 500 190" />
+            <path d="M 500 682 L 500 610" />
+          </g>
+        </svg>
+
+        <!-- 6 surrounding DIFF skeleton nodes -->
+        <div id="n-top" class="diff-node pos-top">
+          <div class="diff-stack">
+            <div class="sk-bar sk-del"></div>
+            <div class="sk-bar sk-add"></div>
+            <div class="sk-bar sk-add"></div>
+          </div>
+          <span class="diff-lbl">DIFF</span>
+        </div>
+
+        <div id="n-tl" class="diff-node pos-tl">
+          <div class="diff-stack">
+            <div class="sk-bar sk-del"></div>
+            <div class="sk-bar sk-add"></div>
+            <div class="sk-bar sk-add"></div>
+          </div>
+          <span class="diff-lbl">DIFF</span>
+        </div>
+
+        <div id="n-tr" class="diff-node pos-tr">
+          <div class="diff-stack">
+            <div class="sk-bar sk-del"></div>
+            <div class="sk-bar sk-add"></div>
+            <div class="sk-bar sk-add"></div>
+          </div>
+          <span class="diff-lbl">DIFF</span>
+        </div>
+
+        <div id="n-bl" class="diff-node pos-bl">
+          <div class="diff-stack">
+            <div class="sk-bar sk-del"></div>
+            <div class="sk-bar sk-add"></div>
+            <div class="sk-bar sk-add"></div>
+          </div>
+          <span class="diff-lbl">DIFF</span>
+        </div>
+
+        <div id="n-br" class="diff-node pos-br">
+          <div class="diff-stack">
+            <div class="sk-bar sk-del"></div>
+            <div class="sk-bar sk-add"></div>
+            <div class="sk-bar sk-add"></div>
+          </div>
+          <span class="diff-lbl">DIFF</span>
+        </div>
+
+        <div id="n-bot" class="diff-node pos-bot">
+          <div class="diff-stack">
+            <div class="sk-bar sk-del"></div>
+            <div class="sk-bar sk-add"></div>
+            <div class="sk-bar sk-add"></div>
+          </div>
+          <span class="diff-lbl">DIFF</span>
+        </div>
+
+        <!-- Center PR comment card -->
+        <div id="center-card" class="center-card">
+          <div class="card-file">session.ts</div>
+
+          <div class="diff-rows">
+            <div id="r1" class="drow drow-del">
+              <div class="gutter gutter-del">15</div>
+              <div class="drow-body">
+                <span class="sign">−</span>
+                <div class="line-sk line-sk-del" style="width: 62%"></div>
+              </div>
+            </div>
+            <div id="r2" class="drow drow-add">
+              <div class="gutter gutter-add">16</div>
+              <div class="drow-body">
+                <span class="sign">+</span>
+                <div class="line-sk line-sk-add" style="width: 78%"></div>
+              </div>
+            </div>
+            <div id="r3" class="drow drow-add">
+              <div class="gutter gutter-add">17</div>
+              <div class="drow-body">
+                <span class="sign">+</span>
+                <div class="line-sk line-sk-add" style="width: 48%"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="comments">
+            <div id="c-bot" class="comment-item">
+              <div class="comment-head">
+                <div class="avatar-pp">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#090b0d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" data-layout-ignore="true">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                </div>
+                <span class="author">patchpilot</span>
+                <span class="meta">verified · 1.8s</span>
+              </div>
+              <p class="comment-text">
+                Unsigned tokens bypass guard(); patch verified in E2B.
+              </p>
+            </div>
+
+            <div id="c-user" class="comment-item">
+              <div class="comment-head">
+                <div class="avatar-user">M</div>
+                <span class="author">maya</span>
+                <span class="meta">just now</span>
+              </div>
+              <p class="comment-text">Thanks PatchPilot — shipped!</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const tl = gsap.timeline({ paused: true });
+
+      tl.fromTo(
+        ".diff-node",
+        { opacity: 0.55, scale: 0.94 },
+        { opacity: 1, scale: 1, duration: 0.85, stagger: 0.14, ease: "sine.out" },
+        0
+      )
+        .fromTo(
+          "#wire-pulse",
+          { strokeDashoffset: 84 },
+          { strokeDashoffset: -84, duration: 5.2, ease: "none" },
+          0.2
+        )
+        .fromTo(
+          "#center-card",
+          { scale: 0.97, y: 8 },
+          { scale: 1, y: 0, duration: 0.8, ease: "power3.out" },
+          0.3
+        )
+        .fromTo(
+          "#r1, #r2, #r3",
+          { opacity: 0.25, x: -8 },
+          { opacity: 1, x: 0, duration: 0.55, stagger: 0.22, ease: "sine.out" },
+          0.9
+        )
+        .fromTo(
+          "#c-bot",
+          { autoAlpha: 0, y: 8 },
+          { autoAlpha: 1, y: 0, duration: 0.65, ease: "power3.out" },
+          1.85
+        )
+        .fromTo(
+          "#c-user",
+          { autoAlpha: 0, y: 8 },
+          { autoAlpha: 1, y: 0, duration: 0.65, ease: "power3.out" },
+          2.95
+        )
+        .to(
+          "#center-card",
+          { y: -3, duration: 1.5, ease: "sine.inOut" },
+          4.1
+        );
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

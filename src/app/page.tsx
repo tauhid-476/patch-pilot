@@ -1,47 +1,23 @@
-import Link from "next/link";
-import { connection } from "next/server";
-import { DatabaseStatus } from "@/components/database-status";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { SiteHeader } from "@/components/landing/site-header";
+import { Hero } from "@/components/landing/hero";
+import { PipelineSection } from "@/components/landing/pipeline-section";
+import { FindingsSection } from "@/components/landing/findings-section";
+import { FaqSection } from "@/components/landing/faq-section";
+import { CtaSection } from "@/components/landing/cta-section";
+import { SiteFooter } from "@/components/landing/site-footer";
 
-export default async function Home() {
-  await connection();
-
+export default function Home() {
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-6 py-16">
-      <div className="flex flex-col gap-3">
-        <Badge variant="outline">Walking skeleton</Badge>
-        <h1 className="text-3xl font-semibold tracking-tight">PatchPilot</h1>
-        <p className="max-w-xl text-muted-foreground">
-          Automated codebase reviewer and verified bug-fix agent. This build
-          wires up Next.js, Postgres with pgvector, Drizzle, and shadcn/ui.
-        </p>
-      </div>
-
-      <DatabaseStatus />
-
-      <Card className="w-full max-w-xl">
-        <CardHeader>
-          <CardTitle>Next steps</CardTitle>
-          <CardDescription>
-            The walking skeleton is ready for the indexing and review
-            pipelines.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-wrap items-center gap-3">
-          <Button render={<Link href="/health" />}>Health page</Button>
-          <Button variant="outline" render={<Link href="/api/health" />}>
-            Health JSON
-          </Button>
-        </CardContent>
-      </Card>
-    </main>
+    <div className="flex flex-1 flex-col">
+      <SiteHeader />
+      <main className="flex flex-1 flex-col">
+        <Hero />
+        <PipelineSection />
+        <FindingsSection />
+        <FaqSection />
+        <CtaSection />
+      </main>
+      <SiteFooter />
+    </div>
   );
 }

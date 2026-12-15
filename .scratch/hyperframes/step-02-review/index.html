@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=960, height=720" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --bg: #0b0e12;
+        --panel: #11161d;
+        --border: rgba(245, 244, 238, 0.12);
+        --lime: #d4f24e;
+        --agent: #8fb8ff;
+        --sandbox: #c6b0ff;
+        --coral: #ff8a7a;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 960px;
+        height: 720px;
+        overflow: hidden;
+        background: var(--bg);
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        background: var(--bg);
+      }
+      .bg-glow {
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(circle at 50% 50%, rgba(143, 184, 255, 0.08), transparent 58%),
+          #0b0e12;
+      }
+      .stage {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 64px;
+      }
+      .canvas {
+        position: relative;
+        width: 832px;
+        height: 540px;
+      }
+      .wires {
+        position: absolute;
+        inset: 0;
+        width: 832px;
+        height: 540px;
+      }
+      .node {
+        position: absolute;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .lane-top {
+        left: 24px;
+        top: 84px;
+        width: 168px;
+        height: 152px;
+        border-color: rgba(143, 184, 255, 0.35);
+      }
+      .lane-bottom {
+        left: 24px;
+        bottom: 84px;
+        width: 168px;
+        height: 152px;
+        border-color: rgba(198, 176, 255, 0.35);
+      }
+      .fusion-ring {
+        left: 312px;
+        top: 170px;
+        width: 200px;
+        height: 200px;
+        border-radius: 999px;
+        border-color: rgba(212, 242, 78, 0.42);
+        box-shadow: 0 0 56px rgba(212, 242, 78, 0.09);
+      }
+      .orbit-ring {
+        position: absolute;
+        inset: 14px;
+        border-radius: 999px;
+        border: 1.5px dashed rgba(212, 242, 78, 0.45);
+      }
+      .finding-card {
+        right: 24px;
+        top: 120px;
+        width: 214px;
+        height: 300px;
+        flex-direction: column;
+        gap: 22px;
+        padding: 28px;
+        border-color: rgba(255, 138, 122, 0.42);
+      }
+      .diff-bars {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .dbar {
+        height: 10px;
+        border-radius: 99px;
+      }
+      .dbar-del {
+        background: rgba(255, 138, 122, 0.78);
+        width: 82%;
+      }
+      .dbar-add {
+        background: rgba(212, 242, 78, 0.8);
+        width: 96%;
+      }
+      .dbar-ctx {
+        background: rgba(245, 244, 238, 0.16);
+        width: 68%;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="6"
+      data-fps="30"
+      data-width="960"
+      data-height="720"
+    >
+      <div class="bg-glow" data-layout-ignore="true"></div>
+      <div id="stage" class="clip stage" data-start="0" data-duration="6" data-track-index="0">
+        <div class="canvas">
+          <svg class="wires" viewBox="0 0 832 540" data-layout-ignore="true">
+            <path
+              d="M 192 160 C 254 160, 246 250, 312 250"
+              fill="none"
+              stroke="rgba(143,184,255,0.22)"
+              stroke-width="2.5"
+            />
+            <path
+              d="M 192 380 C 254 380, 246 290, 312 290"
+              fill="none"
+              stroke="rgba(198,176,255,0.22)"
+              stroke-width="2.5"
+            />
+            <path
+              d="M 512 270 L 594 270"
+              fill="none"
+              stroke="rgba(212,242,78,0.22)"
+              stroke-width="2.5"
+            />
+            <path
+              id="stream-top"
+              d="M 192 160 C 254 160, 246 250, 312 250"
+              fill="none"
+              stroke="#8fb8ff"
+              stroke-width="3"
+              stroke-linecap="round"
+              stroke-dasharray="32 150"
+            />
+            <path
+              id="stream-bot"
+              d="M 192 380 C 254 380, 246 290, 312 290"
+              fill="none"
+              stroke="#c6b0ff"
+              stroke-width="3"
+              stroke-linecap="round"
+              stroke-dasharray="32 150"
+            />
+            <path
+              id="stream-out"
+              d="M 512 270 L 594 270"
+              fill="none"
+              stroke="#d4f24e"
+              stroke-width="3"
+              stroke-linecap="round"
+              stroke-dasharray="26 110"
+            />
+          </svg>
+
+          <!-- Vector lane icon -->
+          <div id="lane-top" class="node lane-top">
+            <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#8fb8ff" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-layout-ignore="true">
+              <circle cx="12" cy="12" r="3" />
+              <circle cx="5" cy="6" r="2" />
+              <circle cx="19" cy="6" r="2" />
+              <circle cx="5" cy="18" r="2" />
+              <path d="M6.8 7.4L9.8 10M17.2 7.4L14.2 10M6.8 16.6L9.8 14" />
+            </svg>
+          </div>
+
+          <!-- Keyword lane icon -->
+          <div id="lane-bottom" class="node lane-bottom">
+            <svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="#c6b0ff" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-layout-ignore="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M21 21l-4.3-4.3" />
+              <path d="M8 11h6" />
+            </svg>
+          </div>
+
+          <!-- RRF Fusion Ring -->
+          <div id="fusion-ring" class="node fusion-ring">
+            <div id="orbit-ring" class="orbit-ring" data-layout-ignore="true"></div>
+            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#d4f24e" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" data-layout-ignore="true">
+              <circle cx="18" cy="18" r="3" />
+              <circle cx="6" cy="6" r="3" />
+              <path d="M6 21V9a9 9 0 0 0 9 9" />
+            </svg>
+          </div>
+
+          <!-- Structured finding shield card -->
+          <div id="finding-card" class="node finding-card">
+            <svg id="shield-icon" width="58" height="58" viewBox="0 0 24 24" fill="none" stroke="#ff8a7a" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" data-layout-ignore="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <path d="M12 8v4" />
+              <path d="M12 16h.01" />
+            </svg>
+            <div class="diff-bars">
+              <div id="db-1" class="dbar dbar-del"></div>
+              <div id="db-2" class="dbar dbar-add"></div>
+              <div id="db-3" class="dbar dbar-ctx"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const tl = gsap.timeline({ paused: true });
+
+      tl.fromTo(
+        "#lane-top, #lane-bottom",
+        { scale: 0.94, opacity: 0.6 },
+        { scale: 1, opacity: 1, duration: 0.9, stagger: 0.25, ease: "sine.out" },
+        0
+      )
+        .fromTo(
+          "#orbit-ring",
+          { rotation: 0 },
+          { rotation: 180, duration: 6, ease: "none" },
+          0
+        )
+        .fromTo(
+          "#stream-top, #stream-bot",
+          { strokeDashoffset: 182 },
+          { strokeDashoffset: -182, duration: 2.5, ease: "sine.inOut" },
+          0.6
+        )
+        .fromTo(
+          "#fusion-ring",
+          { scale: 0.93 },
+          { scale: 1.03, duration: 1.4, ease: "sine.inOut" },
+          1.4
+        )
+        .fromTo(
+          "#stream-out",
+          { strokeDashoffset: 136 },
+          { strokeDashoffset: -136, duration: 2.1, ease: "sine.inOut" },
+          2.0
+        )
+        .fromTo(
+          "#finding-card",
+          { scale: 0.95, opacity: 0.65 },
+          { scale: 1, opacity: 1, duration: 1.0, ease: "power2.out" },
+          2.4
+        )
+        .fromTo(
+          "#db-1, #db-2, #db-3",
+          { scaleX: 0.35, opacity: 0.4 },
+          { scaleX: 1, opacity: 1, duration: 0.85, stagger: 0.2, ease: "sine.out" },
+          2.9
+        )
+        .to(
+          "#fusion-ring",
+          { scale: 0.96, duration: 1.8, ease: "sine.inOut" },
+          3.9
+        );
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

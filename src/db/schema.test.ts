@@ -1,10 +1,14 @@
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import {
+  account,
   codeChunks,
   prReviews,
   repositories,
   reviewFindings,
+  session,
+  user,
+  verification,
 } from "./schema";
 
 function columnNames(table: Parameters<typeof getTableConfig>[0]) {
@@ -110,5 +114,54 @@ describe("database schema", () => {
     expect(chunkFk?.onDelete).toBe("cascade");
     expect(reviewFk?.onDelete).toBe("cascade");
     expect(findingFk?.onDelete).toBe("cascade");
+  });
+
+  it("defines Better-Auth tables with user cascade relations", () => {
+    expect(
+      [user, session, account, verification].map(
+        (table) => getTableConfig(table).name,
+      ),
+    ).toEqual(["user", "session", "account", "verification"]);
+
+    expect(columnNames(user)).toEqual(
+      expect.arrayContaining([
+        "id",
+        "name",
+        "email",
+        "email_verified",
+        "image",
+        "created_at",
+        "updated_at",
+      ]),
+    );
+    expect(columnNames(session)).toEqual(
+      expect.arrayContaining([
+        "id",
+        "expires_at",
+        "token",
+        "user_id",
+        "ip_address",
+        "user_agent",
+      ]),
+    );
+    expect(columnNames(account)).toEqual(
+      expect.arrayContaining([
+        "id",
+        "account_id",
+        "provider_id",
+        "user_id",
+        "access_token",
+        "refresh_token",
+        "scope",
+      ]),
+    );
+    expect(columnNames(verification)).toEqual(
+      expect.arrayContaining(["id", "identifier", "value", "expires_at"]),
+    );
+
+    const sessionFk = getTableConfig(session).foreignKeys[0];
+    const accountFk = getTableConfig(account).foreignKeys[0];
+    expect(sessionFk?.onDelete).toBe("cascade");
+    expect(accountFk?.onDelete).toBe("cascade");
   });
 });
