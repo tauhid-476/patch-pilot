@@ -17,6 +17,8 @@ const SAMPLE_REVIEW: PublicReview = {
   headBranch: "fix/hmac-check",
   prUrl: "https://github.com/octocat/demo-app/pull/42",
   status: "pending",
+  summary: null,
+  errorMessage: null,
   changedFiles: [
     {
       oldPath: "src/lib/github/webhook.ts",
@@ -104,5 +106,35 @@ describe("ReviewsList", () => {
 
     expect(html).toContain("No pull request reviews yet");
     expect(html).toContain("Connect repository");
+  });
+
+  it("renders summary, token/cost metrics, and failure error messages when populated", () => {
+    const completed: PublicReview = {
+      ...SAMPLE_REVIEW,
+      status: "completed",
+      summary: "Found 1 high-severity signature bug.",
+      findingsCount: 1,
+      totalTokens: 1850,
+      estimatedCostUsd: "0.005400",
+      durationMs: 2400,
+    };
+    const failed: PublicReview = {
+      ...SAMPLE_REVIEW,
+      id: "33333333-3333-4333-8333-000000000002",
+      status: "failed",
+      errorMessage: "Missing OpenAI API key for gpt-4.1.",
+    };
+
+    const html = renderToStaticMarkup(
+      <ReviewsList
+        initialReviews={[completed, failed]}
+        connectedRepoCount={1}
+      />,
+    );
+
+    expect(html).toContain("Found 1 high-severity signature bug.");
+    expect(html).toContain("1,850 tok");
+    expect(html).toContain("$0.0054");
+    expect(html).toContain("Missing OpenAI API key for gpt-4.1.");
   });
 });

@@ -34,3 +34,14 @@ export type GitHubPullRequestEventData = {
 export const githubPullRequestEvent = eventType("github/pull_request.review", {
   schema: staticSchema<GitHubPullRequestEventData>(),
 });
+
+export type ReviewAiRequestedEventData = {
+  reviewId: string;
+  repoId: string;
+  userId: string;
+  allowPlatformFallback?: boolean;
+};
+
+export const reviewAiRequestedEvent = eventType("review/ai.requested", {
+  schema: staticSchema<ReviewAiRequestedEventData>(),
+});

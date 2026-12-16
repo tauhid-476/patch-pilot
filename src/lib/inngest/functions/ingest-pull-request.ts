@@ -3,6 +3,7 @@ import { GitHubApiError, getGitHubAppClient, type GitHubAppClient } from "@/lib/
 import { inngest } from "@/lib/inngest/client";
 import {
   githubPullRequestEvent,
+  reviewAiRequestedEvent,
   type GitHubPullRequestEventData,
 } from "@/lib/inngest/events";
 import type { LoggerLike, StepRunnerLike } from "@/lib/inngest/functions/reindex-repo";
@@ -171,7 +172,7 @@ export const ingestPullRequestReview = inngest.createFunction(
     concurrency: [{ limit: 1, key: "event.data.repoId" }],
   },
   async ({ event, step, logger }) => {
-    return executeIngestPullRequest(
+    const result = await executeIngestPullRequest(
       {
         repoStore: getRepoStore(),
         reviewStore: getReviewStore(),
@@ -186,5 +187,21 @@ export const ingestPullRequestReview = inngest.createFunction(
         logger,
       },
     );
+
+    if (result.status === "created") {
+      await step.sendEvent(
+        "enqueue-ai-review",
+        reviewAiRequestedEvent.create(
+          {
+            reviewId: result.review.id,
+            repoId: result.review.repoId,
+            userId: event.data.userId,
+          },
+          { id: `ai-review-${result.review.id}` },
+        ),
+      );
+    }
+
+    return result;
   },
 );

@@ -1,10 +1,13 @@
-import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { getDb, type Database } from "@/db";
 import {
   prReviews,
   repositories,
   reviewFindings,
+  type FindingCategory,
+  type FindingSeverity,
   type ReviewStatus,
+  type VerificationStatus,
 } from "@/db/schema";
 import type { ParsedDiffFile } from "./diff-parser";
 
@@ -20,10 +23,55 @@ export type PrReviewRecord = {
   prUrl: string | null;
   changedFiles: ParsedDiffFile[];
   status: ReviewStatus;
+  summary: string | null;
+  errorMessage: string | null;
   totalTokens: number | null;
   estimatedCostUsd: string | null;
   durationMs: number | null;
   createdAt: Date;
+};
+
+export type ReviewFindingRecord = {
+  id: string;
+  reviewId: string;
+  filePath: string;
+  startLine: number;
+  endLine: number;
+  severity: FindingSeverity;
+  category: FindingCategory;
+  title: string;
+  explanation: string;
+  proposedDiff: string | null;
+  verificationStatus: VerificationStatus;
+  sandboxLogs: string | null;
+  attempts: number;
+};
+
+export type CreateFindingInput = {
+  filePath: string;
+  startLine: number;
+  endLine: number;
+  severity: FindingSeverity;
+  category: FindingCategory;
+  title: string;
+  explanation: string;
+  proposedDiff?: string | null;
+  verificationStatus?: VerificationStatus;
+};
+
+export type CompleteReviewInput = {
+  reviewId: string;
+  summary: string;
+  totalTokens: number;
+  estimatedCostUsd: string;
+  durationMs: number;
+  findings: readonly CreateFindingInput[];
+};
+
+export type FailReviewInput = {
+  reviewId: string;
+  errorMessage: string;
+  durationMs?: number | null;
 };
 
 export type ReviewListItem = PrReviewRecord & {
@@ -51,6 +99,7 @@ export type ListReviewsOptions = {
 };
 
 export type ReviewStore = {
+  findById(reviewId: string): Promise<PrReviewRecord | null>;
   findByRepoPrCommit(
     repoId: string,
     prNumber: number,
@@ -59,6 +108,12 @@ export type ReviewStore = {
   createPendingReview(
     input: CreatePendingReviewInput,
   ): Promise<{ review: PrReviewRecord; created: boolean }>;
+  markReviewRunning(reviewId: string): Promise<PrReviewRecord | null>;
+  completeReviewWithFindings(
+    input: CompleteReviewInput,
+  ): Promise<{ review: PrReviewRecord; findings: ReviewFindingRecord[] }>;
+  failReview(input: FailReviewInput): Promise<PrReviewRecord | null>;
+  listFindingsByReview(reviewId: string): Promise<ReviewFindingRecord[]>;
   listReviewsByUser(
     userId: string,
     options?: ListReviewsOptions,
@@ -78,10 +133,28 @@ const reviewColumns = {
   prUrl: prReviews.prUrl,
   changedFiles: prReviews.changedFiles,
   status: prReviews.status,
+  summary: prReviews.summary,
+  errorMessage: prReviews.errorMessage,
   totalTokens: prReviews.totalTokens,
   estimatedCostUsd: prReviews.estimatedCostUsd,
   durationMs: prReviews.durationMs,
   createdAt: prReviews.createdAt,
+};
+
+const findingColumns = {
+  id: reviewFindings.id,
+  reviewId: reviewFindings.reviewId,
+  filePath: reviewFindings.filePath,
+  startLine: reviewFindings.startLine,
+  endLine: reviewFindings.endLine,
+  severity: reviewFindings.severity,
+  category: reviewFindings.category,
+  title: reviewFindings.title,
+  explanation: reviewFindings.explanation,
+  proposedDiff: reviewFindings.proposedDiff,
+  verificationStatus: reviewFindings.verificationStatus,
+  sandboxLogs: reviewFindings.sandboxLogs,
+  attempts: reviewFindings.attempts,
 };
 
 type RawReviewRow = Omit<PrReviewRecord, "changedFiles"> & {
@@ -97,6 +170,16 @@ function normalizeReviewRow(row: RawReviewRow): PrReviewRecord {
 
 export function createDrizzleReviewStore(db: Database): ReviewStore {
   return {
+    async findById(reviewId) {
+      const [row] = await db
+        .select(reviewColumns)
+        .from(prReviews)
+        .where(eq(prReviews.id, reviewId))
+        .limit(1);
+
+      return row ? normalizeReviewRow(row) : null;
+    },
+
     async findByRepoPrCommit(repoId, prNumber, commitSha) {
       const [row] = await db
         .select(reviewColumns)
@@ -147,6 +230,94 @@ export function createDrizzleReviewStore(db: Database): ReviewStore {
       }
 
       return { review: existing, created: false };
+    },
+
+    async markReviewRunning(reviewId) {
+      const [updated] = await db
+        .update(prReviews)
+        .set({
+          status: "running",
+          errorMessage: null,
+        })
+        .where(eq(prReviews.id, reviewId))
+        .returning(reviewColumns);
+
+      return updated ? normalizeReviewRow(updated) : null;
+    },
+
+    async completeReviewWithFindings(input) {
+      return db.transaction(async (tx) => {
+        await tx
+          .delete(reviewFindings)
+          .where(eq(reviewFindings.reviewId, input.reviewId));
+
+        let persistedFindings: ReviewFindingRecord[] = [];
+        if (input.findings.length > 0) {
+          persistedFindings = await tx
+            .insert(reviewFindings)
+            .values(
+              input.findings.map((finding) => ({
+                reviewId: input.reviewId,
+                filePath: finding.filePath,
+                startLine: finding.startLine,
+                endLine: finding.endLine,
+                severity: finding.severity,
+                category: finding.category,
+                title: finding.title,
+                explanation: finding.explanation,
+                proposedDiff: finding.proposedDiff ?? null,
+                verificationStatus: finding.verificationStatus ?? "pending",
+              })),
+            )
+            .returning(findingColumns);
+        }
+
+        const [updatedReview] = await tx
+          .update(prReviews)
+          .set({
+            status: "completed",
+            summary: input.summary,
+            errorMessage: null,
+            totalTokens: input.totalTokens,
+            estimatedCostUsd: input.estimatedCostUsd,
+            durationMs: input.durationMs,
+          })
+          .where(eq(prReviews.id, input.reviewId))
+          .returning(reviewColumns);
+
+        if (!updatedReview) {
+          throw new Error(`PR review not found: ${input.reviewId}`);
+        }
+
+        return {
+          review: normalizeReviewRow(updatedReview),
+          findings: persistedFindings,
+        };
+      });
+    },
+
+    async failReview(input) {
+      const [updated] = await db
+        .update(prReviews)
+        .set({
+          status: "failed",
+          errorMessage: input.errorMessage,
+          ...(input.durationMs !== undefined
+            ? { durationMs: input.durationMs }
+            : {}),
+        })
+        .where(eq(prReviews.id, input.reviewId))
+        .returning(reviewColumns);
+
+      return updated ? normalizeReviewRow(updated) : null;
+    },
+
+    async listFindingsByReview(reviewId) {
+      return db
+        .select(findingColumns)
+        .from(reviewFindings)
+        .where(eq(reviewFindings.reviewId, reviewId))
+        .orderBy(asc(reviewFindings.filePath), asc(reviewFindings.startLine));
     },
 
     async listReviewsByUser(userId, options = {}) {

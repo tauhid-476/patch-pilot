@@ -50,6 +50,8 @@ describe("GET /api/reviews", () => {
       headBranch: "fix/auth",
       prUrl: "https://github.com/octocat/demo-app/pull/42",
       status: "pending",
+      summary: null,
+      errorMessage: null,
       changedFiles: [
         {
           oldPath: "src/auth.ts",

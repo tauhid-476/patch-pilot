@@ -320,6 +320,8 @@ export const prReviews = pgTable(
       .notNull()
       .default([]),
     status: text("status").$type<ReviewStatus>().notNull().default("pending"),
+    summary: text("summary"),
+    errorMessage: text("error_message"),
     totalTokens: integer("total_tokens"),
     estimatedCostUsd: numeric("estimated_cost_usd", {
       precision: 12,

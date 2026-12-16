@@ -117,6 +117,13 @@ function formatDuration(durationMs: number | null): string {
   return `${(durationMs / 1000).toFixed(1)}s`;
 }
 
+function formatUsdCost(raw: string | null): string | null {
+  if (raw === null) return null;
+  const parsed = Number.parseFloat(raw);
+  if (!Number.isFinite(parsed)) return null;
+  return parsed < 0.01 ? `$${parsed.toFixed(4)}` : `$${parsed.toFixed(2)}`;
+}
+
 function formatHunkRange(hunk: DiffHunk): string {
   if (hunk.addedLineRange) {
     const { start, end } = hunk.addedLineRange;
@@ -219,11 +226,30 @@ function ReviewRowCard({ review }: { review: PublicReview }) {
             {review.findingsCount === 1 ? "finding" : "findings"}
           </span>
 
+          {review.totalTokens !== null ? (
+            <span className="font-mono text-[11px] text-ink-400">
+              {review.totalTokens.toLocaleString()} tok
+              {formatUsdCost(review.estimatedCostUsd)
+                ? ` · ${formatUsdCost(review.estimatedCostUsd)}`
+                : ""}
+            </span>
+          ) : null}
+
           <span className="font-mono text-[11px] text-ink-500">
             {formatDuration(review.durationMs)}
           </span>
         </div>
       </div>
+
+      {review.status === "failed" && review.errorMessage ? (
+        <div className="border-t border-coral/30 bg-coral/10 px-4 py-2.5 font-mono text-[11px] text-coral">
+          {review.errorMessage}
+        </div>
+      ) : review.summary ? (
+        <div className="border-t border-paper/10 bg-ink-950/40 px-4 py-2.5 text-xs leading-relaxed text-ink-300">
+          {review.summary}
+        </div>
+      ) : null}
 
       {/* Changed files list */}
       <div className="border-t border-dashed border-paper/10 bg-ink-950/60 px-4 py-3">

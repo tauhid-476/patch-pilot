@@ -698,6 +698,8 @@ describe("handleGitHubWebhook", () => {
       prUrl: null,
       changedFiles: [],
       status: "pending",
+      summary: null,
+      errorMessage: null,
       totalTokens: null,
       estimatedCostUsd: null,
       durationMs: null,

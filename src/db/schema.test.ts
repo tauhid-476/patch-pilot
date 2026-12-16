@@ -132,6 +132,8 @@ describe("database schema", () => {
         "pr_url",
         "changed_files",
         "status",
+        "summary",
+        "error_message",
         "total_tokens",
         "estimated_cost_usd",
         "duration_ms",

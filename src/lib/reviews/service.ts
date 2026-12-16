@@ -24,6 +24,8 @@ export type PublicReview = {
   headBranch: string | null;
   prUrl: string | null;
   status: ReviewStatus;
+  summary: string | null;
+  errorMessage: string | null;
   changedFiles: ParsedDiffFile[];
   diffSummary: DiffSummary;
   findingsCount: number;
@@ -48,6 +50,8 @@ export function toPublicReview(item: ReviewListItem): PublicReview {
     headBranch: item.headBranch,
     prUrl: item.prUrl,
     status: item.status,
+    summary: item.summary ?? null,
+    errorMessage: item.errorMessage ?? null,
     changedFiles: item.changedFiles,
     diffSummary: summarizeParsedDiff(item.changedFiles),
     findingsCount: item.findingsCount,

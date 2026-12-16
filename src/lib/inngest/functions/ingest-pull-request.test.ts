@@ -74,6 +74,8 @@ function createHarness() {
         prUrl: input.prUrl ?? null,
         changedFiles: input.changedFiles,
         status: "pending",
+        summary: null,
+        errorMessage: null,
         totalTokens: null,
         estimatedCostUsd: null,
         durationMs: null,
