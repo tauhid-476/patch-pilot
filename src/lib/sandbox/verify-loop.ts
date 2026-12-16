@@ -9,17 +9,20 @@ import { z } from "zod";
 import type { VerificationStatus } from "@/db/schema";
 import type { AiPreferencesRepository } from "@/lib/credentials/preferences-repository";
 import { resolveActiveLlmConfig } from "@/lib/credentials/preferences-service";
-import type { LlmProvider } from "@/lib/credentials/providers";
+import { providerDefinition, type LlmProvider } from "@/lib/credentials/providers";
 import type { CredentialRepository } from "@/lib/credentials/repository";
 import { resolveProviderCredential } from "@/lib/credentials/service";
 import { getDemoRepoConfig, getDemoSeedFiles } from "@/lib/demo/seed-repo";
 import type { GitHubAppClient } from "@/lib/github/client";
 import type { StepRunnerLike } from "@/lib/inngest/functions/reindex-repo";
+import { logEvent } from "@/lib/logging";
 import type { RepoStore } from "@/lib/repos/repository";
 import { RepositoryNotFoundError } from "@/lib/repos/service";
+import { isTimeoutError, withTimeout } from "@/lib/resilience";
 import {
   createLanguageModel,
   isAuthStatusError,
+  LlmCallError,
   LlmProviderKeyError,
   MissingLlmKeyError,
   ReviewNotFoundError,
@@ -45,7 +48,12 @@ import {
   resolveSandboxPath,
   SandboxPathError,
 } from "./patch";
-import { formatSandboxOutput, redactSecrets } from "./redact";
+import {
+  formatSandboxOutput,
+  getRuntimeKnownSecrets,
+  redactSecrets,
+  sanitizeErrorMessage,
+} from "./redact";
 
 export const VERIFICATION_MAX_STEPS = 5;
 export const VERIFICATION_TOOL_CONCURRENCY = 1;
@@ -437,8 +445,9 @@ export function buildInitialVerificationPrompt(input: {
   branch: string;
   testCommand: string;
   finding: ReviewFindingRecord;
+  knownSecrets?: readonly (string | null | undefined)[];
 }): string {
-  return [
+  const prompt = [
     `Repository: ${input.repoFullName} (branch: ${input.branch})`,
     `Test command: ${input.testCommand}`,
     "",
@@ -457,6 +466,8 @@ export function buildInitialVerificationPrompt(input: {
     "",
     "Read the target file, apply a clean fix using applyPatch, and run runTests. If tests fail, inspect stdout/stderr and repair the patch.",
   ].join("\n");
+
+  return redactSecrets(prompt, input.knownSecrets);
 }
 
 export function buildRepairVerificationPrompt(input: {
@@ -468,6 +479,7 @@ export function buildRepairVerificationPrompt(input: {
   lastPatchError: string | null;
   currentDiff: string;
   remainingRepairs: number;
+  knownSecrets?: readonly (string | null | undefined)[];
 }): string {
   const parts = [
     `Repository: ${input.repoFullName} (branch: ${input.branch})`,
@@ -502,7 +514,7 @@ export function buildRepairVerificationPrompt(input: {
     "Diagnose the failure from stderr/stdout, update the fix with applyPatch, and re-run runTests.",
   );
 
-  return parts.join("\n");
+  return redactSecrets(parts.join("\n"), input.knownSecrets);
 }
 
 function buildSnapshotUnifiedDiff(
@@ -647,6 +659,9 @@ export async function verifyFindingInSandbox(
     state,
   });
 
+  const effectiveAgentTimeoutMs =
+    input.agentTimeoutMs ?? VERIFICATION_AGENT_TIMEOUT_MS;
+
   const runner: VerificationAgentRunner =
     input.runVerificationAgent ??
     (async ({ prompt, tools: activeTools, provider, model, apiKey }) => {
@@ -655,23 +670,93 @@ export async function verifyFindingInSandbox(
       const agent = createFixVerificationAgent({
         model: languageModel,
         tools: activeTools,
-        timeoutMs: input.agentTimeoutMs,
+        timeoutMs: effectiveAgentTimeoutMs,
       });
+      const providerLabel = providerDefinition(provider).label;
 
       try {
-        const result = await agent.generate({ prompt });
+        const result = await withTimeout(
+          "llm",
+          `${provider}_verification`,
+          effectiveAgentTimeoutMs,
+          (signal) =>
+            agent.generate({
+              prompt,
+              abortSignal: signal,
+              timeout: effectiveAgentTimeoutMs,
+            }),
+        );
         return {
           totalTokens: result.totalUsage?.totalTokens ?? result.usage?.totalTokens ?? 0,
         };
       } catch (error) {
+        if (error instanceof LlmProviderKeyError || error instanceof LlmCallError) {
+          throw error;
+        }
         if (
           APICallError.isInstance(error) &&
           typeof error.statusCode === "number" &&
           isAuthStatusError(provider, error.statusCode)
         ) {
+          logVerificationEvent(
+            "error",
+            "sandbox.verification_llm_error",
+            {
+              findingId: input.finding.id,
+              provider,
+              model,
+              status: error.statusCode,
+              code: "auth",
+              timedOut: false,
+            },
+            input.knownSecrets,
+          );
           throw new LlmProviderKeyError(provider, error.statusCode);
         }
-        throw error;
+        if (isTimeoutError(error)) {
+          logVerificationEvent(
+            "error",
+            "sandbox.verification_llm_timeout",
+            {
+              findingId: input.finding.id,
+              provider,
+              model,
+              status: 504,
+              code: "timeout",
+              timeoutMs: effectiveAgentTimeoutMs,
+              timedOut: true,
+            },
+            input.knownSecrets,
+          );
+          throw new LlmCallError(
+            provider,
+            `${providerLabel} verification agent timed out after ${effectiveAgentTimeoutMs}ms.`,
+            { status: 504, code: "timeout" },
+          );
+        }
+        const status =
+          APICallError.isInstance(error) && typeof error.statusCode === "number"
+            ? error.statusCode
+            : 502;
+        const code = status === 429 ? "rate_limit" : "provider_error";
+        logVerificationEvent(
+          "error",
+          "sandbox.verification_llm_error",
+          {
+            findingId: input.finding.id,
+            provider,
+            model,
+            status,
+            code,
+            timedOut: false,
+          },
+          input.knownSecrets,
+        );
+        throw new LlmCallError(
+          provider,
+          `${providerLabel} verification agent failed (HTTP ${status}).`,
+          { status: status >= 500 ? 502 : status, code },
+        );
       }
     });
 
@@ -698,6 +783,7 @@ export async function verifyFindingInSandbox(
             branch: input.branch,
             testCommand: input.testCommand,
             finding: input.finding,
+            knownSecrets: input.knownSecrets,
           })
         : buildRepairVerificationPrompt({
             repoFullName: input.repoFullName,
@@ -706,11 +792,12 @@ export async function verifyFindingInSandbox(
             finding: input.finding,
             lastTestRun,
             lastPatchError: state.lastPatchError,
-            currentDiff: redactSecrets(currentDiff, input.knownSecrets),
+            currentDiff,
             remainingRepairs: Math.max(
               0,
               maxRepairAttempts - state.repairAttempts,
             ),
+            knownSecrets: input.knownSecrets,
           });
 
     try {
@@ -732,8 +819,11 @@ export async function verifyFindingInSandbox(
       if (error instanceof LlmProviderKeyError) {
         throw error;
       }
-      const message =
-        error instanceof Error ? error.message : "Verification agent failed.";
+      const message = sanitizeErrorMessage(
+        error,
+        "Verification agent failed.",
+        input.knownSecrets,
+      );
       state.notes.push(`Agent iteration ${iteration + 1} error: ${message}`);
       break;
     }
@@ -828,8 +918,9 @@ function logVerificationEvent(
   level: "info" | "warn" | "error",
   event: string,
   meta: Record<string, unknown>,
+  knownSecrets: readonly (string | null | undefined)[] = [],
 ): void {
-  console[level](JSON.stringify({ event, ...meta }));
+  logEvent(level, event, meta, knownSecrets);
 }
 
 const inlineStepRunner: StepRunnerLike = {
@@ -964,9 +1055,7 @@ export async function executeFixVerificationLoop(
     credentials.e2bApiKey,
     credentials.llmApiKey,
     credentials.githubToken,
-    process.env.DATABASE_URL,
-    process.env.DATABASE_URL_UNPOOLED,
-    process.env.CREDENTIALS_ENCRYPTION_KEY,
+    ...getRuntimeKnownSecrets(),
   ];
   const branch = loaded.review.headBranch?.trim() || loaded.repo.defaultBranch;
   const repoFullName = `${loaded.repo.owner}/${loaded.repo.name}`;

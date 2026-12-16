@@ -177,4 +177,36 @@ describe("embeddings client", () => {
     );
     expect(formatted.length).toBe(6_000);
   });
+
+  it("times out slow embeddings requests with structured 504 EmbeddingsProviderError and sanitized logs", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const hangingFetch = vi.fn(
+      () => new Promise<Response>(() => {}),
+    ) as unknown as typeof fetch;
+
+    const client = createEmbeddingsClient({
+      fetchImpl: hangingFetch,
+      timeoutMs: 25,
+    });
+
+    await expect(
+      client.embedQuery({
+        provider: "openai",
+        apiKey: "sk-proj-timeout-embedding-secret",
+        query: "find auth bug",
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof EmbeddingsProviderError &&
+        err.status === 504 &&
+        err.code === "timeout" &&
+        err.timedOut === true &&
+        !err.message.includes("sk-proj-timeout-embedding-secret"),
+    );
+
+    const logged = warnSpy.mock.calls.flat().join("\n");
+    expect(logged).toContain("embeddings.timeout");
+    expect(logged).not.toContain("sk-proj-timeout-embedding-secret");
+    warnSpy.mockRestore();
+  });
 });

@@ -4,8 +4,11 @@ import {
   getEmbeddingSpec,
   type EmbeddingProvider,
 } from "@/lib/credentials/providers";
+import { logEvent } from "@/lib/logging";
+import { isTimeoutError, withTimeout } from "@/lib/resilience";
 
-const DEFAULT_TIMEOUT_MS = 20_000;
+export const EMBEDDINGS_TIMEOUT_MS = 20_000;
+const DEFAULT_TIMEOUT_MS = EMBEDDINGS_TIMEOUT_MS;
 const OPENAI_BATCH_SIZE = 64;
 const GOOGLE_BATCH_SIZE = 50;
 
@@ -16,6 +19,8 @@ export const MAX_EMBEDDING_CHARS_BY_PROVIDER: Record<EmbeddingProvider, number> 
   };
 
 export class EmbeddingsConfigurationError extends Error {
+  readonly code = "configuration" as const;
+
   constructor(message: string) {
     super(message);
     this.name = "EmbeddingsConfigurationError";
@@ -24,6 +29,7 @@ export class EmbeddingsConfigurationError extends Error {
 
 export class EmbeddingsKeyError extends Error {
   readonly status: number;
+  readonly code = "auth" as const;
 
   constructor(message: string, status = 422) {
     super(message);
@@ -32,13 +38,34 @@ export class EmbeddingsKeyError extends Error {
   }
 }
 
+export type EmbeddingsErrorCode =
+  | "timeout"
+  | "rate_limit"
+  | "network_error"
+  | "invalid_response"
+  | "provider_error";
+
 export class EmbeddingsProviderError extends Error {
   readonly status: number;
+  readonly code: EmbeddingsErrorCode;
+  readonly timedOut: boolean;
 
-  constructor(message: string, status = 502) {
+  constructor(
+    message: string,
+    status = 502,
+    options: { code?: EmbeddingsErrorCode } = {},
+  ) {
     super(message);
     this.name = "EmbeddingsProviderError";
     this.status = status;
+    this.code =
+      options.code ??
+      (status === 504
+        ? "timeout"
+        : status === 429
+          ? "rate_limit"
+          : "provider_error");
+    this.timedOut = this.code === "timeout";
   }
 }
 
@@ -117,15 +144,12 @@ function assertValidVector(
 function logEmbeddingWarning(
   event: string,
   provider: EmbeddingProvider,
-  status?: number,
+  meta: Record<string, unknown> = {},
 ) {
-  console.warn(
-    JSON.stringify({
-      event,
-      provider,
-      ...(status !== undefined ? { status } : {}),
-    }),
-  );
+  logEvent("warn", event, {
+    provider,
+    ...meta,
+  });
 }
 
 function mapHttpError(
@@ -139,6 +163,10 @@ function mapHttpError(
     status === 403 ||
     (provider === "google" && status === 400)
   ) {
+    logEmbeddingWarning("embeddings.auth_error", provider, {
+      status,
+      code: "auth",
+    });
     return new EmbeddingsKeyError(
       `${spec.providerLabel} rejected your embeddings key (HTTP ${status}). Update or test the key in Settings.`,
       422,
@@ -146,16 +174,25 @@ function mapHttpError(
   }
 
   if (status === 429) {
+    logEmbeddingWarning("embeddings.rate_limited", provider, {
+      status,
+      code: "rate_limit",
+    });
     return new EmbeddingsProviderError(
       `${spec.providerLabel} embeddings rate limit reached (HTTP 429). Retry in a moment.`,
       429,
+      { code: "rate_limit" },
     );
   }
 
-  logEmbeddingWarning("embeddings.provider_error", provider, status);
+  logEmbeddingWarning("embeddings.provider_error", provider, {
+    status,
+    code: "provider_error",
+  });
   return new EmbeddingsProviderError(
     `${spec.providerLabel} embeddings request failed (HTTP ${status}).`,
     502,
+    { code: "provider_error" },
   );
 }
 
@@ -169,21 +206,44 @@ async function postJson(
 ): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetchImpl(url, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...headers,
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-      cache: "no-store",
+    response = await withTimeout(
+      "embeddings",
+      provider,
+      timeoutMs,
+      (signal) =>
+        fetchImpl(url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...headers,
+          },
+          body: JSON.stringify(body),
+          signal,
+          cache: "no-store",
+        }),
+    );
+  } catch (error) {
+    if (isTimeoutError(error)) {
+      logEmbeddingWarning("embeddings.timeout", provider, {
+        status: 504,
+        code: "timeout",
+        timeoutMs,
+      });
+      throw new EmbeddingsProviderError(
+        `${getEmbeddingSpec(provider).providerLabel} embeddings request timed out after ${timeoutMs}ms. Retry in a moment.`,
+        504,
+        { code: "timeout" },
+      );
+    }
+
+    logEmbeddingWarning("embeddings.network_error", provider, {
+      status: 502,
+      code: "network_error",
     });
-  } catch {
-    logEmbeddingWarning("embeddings.network_error", provider);
     throw new EmbeddingsProviderError(
       `Could not reach ${getEmbeddingSpec(provider).providerLabel} to generate embeddings. Check your network and retry.`,
       502,
+      { code: "network_error" },
     );
   }
 
@@ -194,10 +254,14 @@ async function postJson(
   try {
     return await response.json();
   } catch {
-    logEmbeddingWarning("embeddings.invalid_json", provider);
+    logEmbeddingWarning("embeddings.invalid_json", provider, {
+      status: 502,
+      code: "invalid_response",
+    });
     throw new EmbeddingsProviderError(
       `${getEmbeddingSpec(provider).providerLabel} returned an invalid embeddings response.`,
       502,
+      { code: "invalid_response" },
     );
   }
 }

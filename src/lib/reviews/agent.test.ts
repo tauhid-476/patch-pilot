@@ -482,6 +482,61 @@ describe("executeReviewAgent", () => {
     expect(harness.chunkStore.searchChunksByFts).toHaveBeenCalledTimes(2);
     expect(harness.generateStructuredReview).toHaveBeenCalledTimes(1);
   });
+
+  it("redacts secrets from LLM prompts and persisted failure error messages", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const leakedDb =
+      "postgresql://neondb_owner:npg_SecretReviewErr1@ep-test-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require";
+    const byokKey = "sk-proj-byokReviewSecret999999";
+    const harness = createAgentHarness({
+      llmProvider: "openai",
+      llmModel: "gpt-4.1",
+      llmKey: byokKey,
+      changedFiles: [
+        {
+          ...SAMPLE_CHANGED_FILES[0]!,
+          hunks: [
+            {
+              ...SAMPLE_CHANGED_FILES[0]!.hunks[0]!,
+              content: `+const db = "${leakedDb}";\n+const k = "${byokKey}";`,
+            },
+          ],
+        },
+      ],
+      generateStructuredReview: vi.fn(async (input) => {
+        expect(input.prompt).not.toContain("npg_SecretReviewErr1");
+        expect(input.prompt).not.toContain(byokKey);
+        throw new Error(`Provider failed with ${byokKey} and ${leakedDb}`);
+      }),
+    });
+
+    await expect(
+      executeReviewAgent(
+        {
+          repoStore: harness.repoStore,
+          reviewStore: harness.reviewStore,
+          chunkStore: harness.chunkStore,
+          credRepo: harness.credRepo,
+          prefRepo: harness.prefRepo,
+          embeddingsClient: harness.embeddingsClient,
+          generateStructuredReview: harness.generateStructuredReview,
+          now: harness.now,
+        },
+        {
+          reviewId: harness.getReview().id,
+          userId: harness.userId,
+        },
+      ),
+    ).rejects.toThrow();
+
+    expect(harness.getReview().status).toBe("failed");
+    expect(harness.getReview().errorMessage).not.toContain(byokKey);
+    expect(harness.getReview().errorMessage).not.toContain(
+      "npg_SecretReviewErr1",
+    );
+    expect(harness.getReview().errorMessage).toContain("[REDACTED]");
+    warnSpy.mockRestore();
+  });
 });
 
 describe("executeRunAiReview (Inngest wrapper)", () => {

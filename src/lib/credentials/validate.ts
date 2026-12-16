@@ -1,3 +1,5 @@
+import { logEvent } from "@/lib/logging";
+import { isTimeoutError, withTimeout } from "@/lib/resilience";
 import { providerDefinition, type CredentialProvider } from "./providers";
 
 export type CredentialValidation = {
@@ -112,14 +114,21 @@ export async function validateCredential(
   }
 
   const fetchImpl = deps.fetchImpl ?? fetch;
+  const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const request = buildRequest(provider, trimmed);
 
   try {
-    const response = await fetchImpl(request.url, {
-      ...request.init,
-      signal: AbortSignal.timeout(deps.timeoutMs ?? DEFAULT_TIMEOUT_MS),
-      cache: "no-store",
-    });
+    const response = await withTimeout(
+      "validate_credential",
+      provider,
+      timeoutMs,
+      (signal) =>
+        fetchImpl(request.url, {
+          ...request.init,
+          signal,
+          cache: "no-store",
+        }),
+    );
 
     if (response.ok) {
       return {
@@ -149,30 +158,35 @@ export async function validateCredential(
       };
     }
 
-    console.warn(
-      JSON.stringify({
-        event: "credential.validation_provider_error",
-        provider,
-        status: response.status,
-      }),
-    );
+    logEvent("warn", "credential.validation_provider_error", {
+      provider,
+      status: response.status,
+    });
 
     return {
       valid: false,
       message: `${definition.label} validation failed (HTTP ${response.status}).`,
       checkedAt: now(),
     };
-  } catch {
-    console.warn(
-      JSON.stringify({
-        event: "credential.validation_unreachable",
+  } catch (error) {
+    const timedOut = isTimeoutError(error);
+    logEvent(
+      "warn",
+      timedOut
+        ? "credential.validation_timeout"
+        : "credential.validation_unreachable",
+      {
         provider,
-      }),
+        ...(timedOut ? { timeoutMs, status: 504 } : {}),
+      },
+      [trimmed],
     );
 
     return {
       valid: false,
-      message: `Could not reach ${definition.label} to validate this key. Check the key and your network, then retry.`,
+      message: timedOut
+        ? `${definition.label} validation timed out after ${timeoutMs}ms. Check your network and retry.`
+        : `Could not reach ${definition.label} to validate this key. Check the key and your network, then retry.`,
       checkedAt: now(),
     };
   }

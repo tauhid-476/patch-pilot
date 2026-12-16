@@ -342,4 +342,40 @@ describe("createOctokitGitHubClient.createPullRequestReview", () => {
     expect(logged).not.toContain("PRIVATE_KEY_SECRET_ABC");
     errorSpy.mockRestore();
   });
+
+  it("times out slow GitHub requests with a structured 504 GitHubApiError and logs without secrets", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    installationRequestMock.mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+
+    const client = createOctokitGitHubClient(
+      {
+        appId: "123",
+        privateKey: "PRIVATE_KEY_TIMEOUT_SECRET",
+      },
+      25,
+    );
+
+    await expect(
+      client.fetchPullRequestDiff({
+        installationId: 5001,
+        owner: "octocat",
+        repo: "demo",
+        prNumber: 42,
+      }),
+    ).rejects.toMatchObject({
+      name: "GitHubApiError",
+      status: 504,
+      code: "timeout",
+      timedOut: true,
+      operation: "fetch_pull_request_diff",
+    });
+
+    const logged = errorSpy.mock.calls.flat().join("\n");
+    expect(logged).toContain("github.api_error");
+    expect(logged).toContain("timeout");
+    expect(logged).not.toContain("PRIVATE_KEY_TIMEOUT_SECRET");
+    errorSpy.mockRestore();
+  });
 });

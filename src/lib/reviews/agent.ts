@@ -9,8 +9,11 @@ import type { CredentialRepository } from "@/lib/credentials/repository";
 import type { EmbeddingsClient } from "@/lib/embeddings/client";
 import type { ChunkStore } from "@/lib/indexing/repository";
 import type { StepRunnerLike } from "@/lib/inngest/functions/reindex-repo";
+import { logEvent } from "@/lib/logging";
 import type { RepoStore } from "@/lib/repos/repository";
 import { RepositoryNotFoundError } from "@/lib/repos/service";
+import { isTimeoutError, withTimeout } from "@/lib/resilience";
+import { sanitizeErrorMessage as redactErrorMessage } from "@/lib/sandbox/redact";
 import {
   buildReviewPrompt,
   retrieveContextForChangedFiles,
@@ -30,7 +33,13 @@ import {
   type ReviewOutput,
 } from "./review-schema";
 
-const LLM_TIMEOUT_MS = 60_000;
+export const LLM_TIMEOUT_MS = 60_000;
+
+export type LlmErrorCode =
+  | "timeout"
+  | "rate_limit"
+  | "provider_error"
+  | "invalid_output";
 
 export const REVIEW_SYSTEM_PROMPT = [
   "You are PatchPilot, an expert principal security and software engineer conducting an automated pull request review.",
@@ -58,6 +67,7 @@ export class MissingLlmKeyError extends Error {
 export class LlmProviderKeyError extends Error {
   readonly provider: LlmProvider;
   readonly status: number;
+  readonly code = "auth" as const;
 
   constructor(provider: LlmProvider, status: number) {
     const label = providerDefinition(provider).label;
@@ -67,6 +77,32 @@ export class LlmProviderKeyError extends Error {
     this.name = "LlmProviderKeyError";
     this.provider = provider;
     this.status = status;
+  }
+}
+
+export class LlmCallError extends Error {
+  readonly provider: LlmProvider;
+  readonly status: number;
+  readonly code: LlmErrorCode;
+  readonly timedOut: boolean;
+
+  constructor(
+    provider: LlmProvider,
+    message: string,
+    options: { status?: number; code?: LlmErrorCode } = {},
+  ) {
+    super(message);
+    this.name = "LlmCallError";
+    this.provider = provider;
+    this.status = options.status ?? 502;
+    this.code =
+      options.code ??
+      (this.status === 504
+        ? "timeout"
+        : this.status === 429
+          ? "rate_limit"
+          : "provider_error");
+    this.timedOut = this.code === "timeout";
   }
 }
 
@@ -83,6 +119,7 @@ export type GenerateStructuredReviewInput = {
   apiKey: string;
   system: string;
   prompt: string;
+  timeoutMs?: number;
 };
 
 export type GenerateStructuredReviewResult = {
@@ -164,22 +201,31 @@ export async function defaultGenerateStructuredReview(
 ): Promise<GenerateStructuredReviewResult> {
   const model = createLanguageModel(input.provider, input.model, input.apiKey);
   const supportsTemperature = !input.model.startsWith("o");
+  const timeoutMs = input.timeoutMs ?? LLM_TIMEOUT_MS;
+  const providerLabel = providerDefinition(input.provider).label;
 
   try {
-    const result = await generateText({
-      model,
-      system: input.system,
-      prompt: input.prompt,
-      output: Output.object({
-        schema: ReviewOutputSchema,
-        name: "PullRequestReview",
-        description:
-          "Structured PR review summary and actionable findings list.",
-      }),
-      ...(supportsTemperature ? { temperature: 0.1 } : {}),
-      timeout: LLM_TIMEOUT_MS,
-      maxRetries: 2,
-    });
+    const result = await withTimeout(
+      "llm",
+      `${input.provider}_review`,
+      timeoutMs,
+      (signal) =>
+        generateText({
+          model,
+          system: input.system,
+          prompt: input.prompt,
+          output: Output.object({
+            schema: ReviewOutputSchema,
+            name: "PullRequestReview",
+            description:
+              "Structured PR review summary and actionable findings list.",
+          }),
+          ...(supportsTemperature ? { temperature: 0.1 } : {}),
+          abortSignal: signal,
+          timeout: timeoutMs,
+          maxRetries: 2,
+        }),
+    );
 
     return {
       output: validateReviewOutput(result.output),
@@ -190,14 +236,83 @@ export async function defaultGenerateStructuredReview(
       },
     };
   } catch (error) {
+    if (error instanceof LlmProviderKeyError || error instanceof LlmCallError) {
+      throw error;
+    }
+
     if (
       APICallError.isInstance(error) &&
       typeof error.statusCode === "number" &&
       isAuthStatusError(input.provider, error.statusCode)
     ) {
+      logEvent(
+        "error",
+        "review.llm_error",
+        {
+          provider: input.provider,
+          model: input.model,
+          status: error.statusCode,
+          code: "auth",
+          timedOut: false,
+        },
+        [input.apiKey],
+      );
       throw new LlmProviderKeyError(input.provider, error.statusCode);
     }
-    throw error;
+
+    if (isTimeoutError(error)) {
+      logEvent(
+        "error",
+        "review.llm_timeout",
+        {
+          provider: input.provider,
+          model: input.model,
+          status: 504,
+          code: "timeout",
+          timeoutMs,
+          timedOut: true,
+        },
+        [input.apiKey],
+      );
+      throw new LlmCallError(
+        input.provider,
+        `${providerLabel} review request timed out after ${timeoutMs}ms.`,
+        { status: 504, code: "timeout" },
+      );
+    }
+
+    const status =
+      APICallError.isInstance(error) && typeof error.statusCode === "number"
+        ? error.statusCode
+        : 502;
+    const code: LlmErrorCode = status === 429 ? "rate_limit" : "provider_error";
+
+    logEvent(
+      "error",
+      "review.llm_error",
+      {
+        provider: input.provider,
+        model: input.model,
+        status,
+        code,
+        timedOut: false,
+      },
+      [input.apiKey],
+    );
+
+    if (status === 429) {
+      throw new LlmCallError(
+        input.provider,
+        `${providerLabel} rate limit reached (HTTP 429). Retry in a moment.`,
+        { status: 429, code: "rate_limit" },
+      );
+    }
+
+    throw new LlmCallError(
+      input.provider,
+      `${providerLabel} review request failed (HTTP ${status}).`,
+      { status: status >= 500 ? 502 : status, code: "provider_error" },
+    );
   }
 }
 
@@ -210,19 +325,13 @@ export function isPermanentReviewError(error: unknown): boolean {
   );
 }
 
-function sanitizeErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message.trim()) {
-    return error.message.trim();
-  }
-  return "AI review failed unexpectedly.";
-}
-
 function logReviewAgentEvent(
   level: "info" | "warn" | "error",
   event: string,
   meta: Record<string, unknown>,
+  knownSecrets: readonly (string | null | undefined)[] = [],
 ): void {
-  console[level](JSON.stringify({ event, ...meta }));
+  logEvent(level, event, meta, knownSecrets);
 }
 
 const inlineStepRunner: StepRunnerLike = {
@@ -269,6 +378,8 @@ export async function executeReviewAgent(
     };
   });
 
+  const knownSecrets: Array<string | null | undefined> = [];
+
   try {
     const llmConfig = await step.run("resolve-llm-config", async () => {
       const resolved = await resolveActiveLlmConfig(
@@ -288,6 +399,7 @@ export async function executeReviewAgent(
         apiKey: resolved.apiKey,
       };
     });
+    knownSecrets.push(llmConfig.apiKey);
 
     const reviewableFiles = context.review.changedFiles.filter(
       (file) => !file.isBinary && file.hunks.length > 0,
@@ -354,6 +466,7 @@ export async function executeReviewAgent(
         headBranch: context.review.headBranch,
         changedFiles: context.review.changedFiles,
         fileContexts,
+        knownSecrets,
       });
 
       const generateFn =
@@ -408,17 +521,22 @@ export async function executeReviewAgent(
       });
     });
 
-    logReviewAgentEvent("info", "review.ai_completed", {
-      reviewId: context.review.id,
-      repoId: context.review.repoId,
-      llmProvider: llmConfig.llmProvider,
-      llmModel: llmConfig.llmModel,
-      contextFilesQueried: fileContexts.length,
-      persistedFindings: persisted.findings.length,
-      filteredFindings: generation.filteredCount,
-      totalTokens: generation.totalTokens,
-      estimatedCostUsd: generation.estimatedCostUsd,
-    });
+    logReviewAgentEvent(
+      "info",
+      "review.ai_completed",
+      {
+        reviewId: context.review.id,
+        repoId: context.review.repoId,
+        llmProvider: llmConfig.llmProvider,
+        llmModel: llmConfig.llmModel,
+        contextFilesQueried: fileContexts.length,
+        persistedFindings: persisted.findings.length,
+        filteredFindings: generation.filteredCount,
+        totalTokens: generation.totalTokens,
+        estimatedCostUsd: generation.estimatedCostUsd,
+      },
+      knownSecrets,
+    );
 
     return {
       status: "completed",
@@ -436,17 +554,27 @@ export async function executeReviewAgent(
     if (permanent || options.persistTransientFailure !== false) {
       await deps.reviewStore.failReview({
         reviewId: context.review.id,
-        errorMessage: sanitizeErrorMessage(error),
+        errorMessage: redactErrorMessage(
+          error,
+          "AI review failed unexpectedly.",
+          knownSecrets,
+        ),
         durationMs,
       });
     }
 
-    logReviewAgentEvent("warn", "review.ai_failed", {
-      reviewId: context.review.id,
-      repoId: context.review.repoId,
-      permanent,
-      errorName: error instanceof Error ? error.name : "UnknownError",
-    });
+    logReviewAgentEvent(
+      "warn",
+      "review.ai_failed",
+      {
+        reviewId: context.review.id,
+        repoId: context.review.repoId,
+        permanent,
+        errorName: error instanceof Error ? error.name : "UnknownError",
+        timedOut: isTimeoutError(error),
+      },
+      knownSecrets,
+    );
 
     throw error;
   }

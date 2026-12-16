@@ -19,6 +19,7 @@ import {
   type RunReviewAgentResult,
 } from "@/lib/reviews/agent";
 import { getReviewStore } from "@/lib/reviews/repository";
+import { sanitizeErrorMessage } from "@/lib/sandbox/redact";
 
 export async function executeRunAiReview(
   deps: ReviewAgentDeps,
@@ -75,8 +76,10 @@ export const runAiPullRequestReview = inngest.createFunction(
       const reviewId = originalData?.reviewId;
       if (!reviewId) return;
 
-      const message =
-        error?.message?.trim() || "AI review failed after exhausting retries.";
+      const message = sanitizeErrorMessage(
+        error,
+        "AI review failed after exhausting retries.",
+      );
       await getReviewStore().failReview({
         reviewId,
         errorMessage: message,

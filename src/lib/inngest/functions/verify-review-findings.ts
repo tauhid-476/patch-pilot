@@ -13,6 +13,7 @@ import type { LoggerLike, StepRunnerLike } from "@/lib/inngest/functions/reindex
 import { getRepoStore } from "@/lib/repos/repository";
 import { getReviewStore } from "@/lib/reviews/repository";
 import { MissingE2bKeyError } from "@/lib/sandbox/harness";
+import { redactSecrets, sanitizeErrorMessage } from "@/lib/sandbox/redact";
 import {
   executeFixVerificationLoop,
   isPermanentVerificationError,
@@ -38,7 +39,7 @@ async function finalizePendingFindingsOnFailure(
     await reviewStore.updateFindingVerification({
       findingId: finding.id,
       verificationStatus: nextStatus,
-      sandboxLogs: nextStatus === "skipped" ? null : reason,
+      sandboxLogs: nextStatus === "skipped" ? null : redactSecrets(reason),
       attempts: 0,
     });
   }
@@ -106,9 +107,10 @@ export const verifyPullRequestFixes = inngest.createFunction(
       const reviewId = originalData?.reviewId;
       if (!reviewId) return;
 
-      const message =
-        error?.message?.trim() ||
-        "Sandbox verification failed after exhausting retries.";
+      const message = sanitizeErrorMessage(
+        error,
+        "Sandbox verification failed after exhausting retries.",
+      );
       await finalizePendingFindingsOnFailure(
         getReviewStore(),
         reviewId,

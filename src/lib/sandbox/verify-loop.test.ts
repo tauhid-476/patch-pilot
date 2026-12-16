@@ -795,4 +795,53 @@ describe("Verified fix loop", () => {
     expect(missingE2bHarness.findings[0]!.verificationStatus).toBe("skipped");
     expect(missingE2bHarness.review.status).toBe("completed");
   });
+
+  it("times out slow verification agent calls, kills sandbox, logs structured timeout, and redacts secrets", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+
+    const hangingModel = new MockLanguageModelV4({
+      doGenerate: async () => new Promise(() => {}),
+    });
+
+    const harness = createVerificationHarness({
+      llmKey: "sk-proj-verify-timeout-secret-123",
+      e2bKey: "e2b_verify_timeout_secret_123",
+    });
+
+    const result = await executeFixVerificationLoop(
+      {
+        repoStore: harness.repoStore,
+        reviewStore: harness.reviewStore,
+        credRepo: harness.credRepo,
+        prefRepo: harness.prefRepo,
+        sandboxClient: harness.sandboxClient,
+        modelOverride: hangingModel,
+      },
+      {
+        reviewId: harness.review.id,
+        userId: harness.userId,
+        agentTimeoutMs: 25,
+      },
+    );
+
+    expect(result.verificationFailedCount).toBe(1);
+    expect(harness.findings[0]!.verificationStatus).toBe("verification_failed");
+    expect(harness.findings[0]!.sandboxLogs).toContain("timed out");
+    expect(harness.findings[0]!.sandboxLogs).not.toContain(
+      "sk-proj-verify-timeout-secret-123",
+    );
+    expect(harness.findings[0]!.sandboxLogs).not.toContain(
+      "e2b_verify_timeout_secret_123",
+    );
+    expect(harness.killMock).toHaveBeenCalledTimes(1);
+
+    const loggedErrors = errorSpy.mock.calls.flat().join("\n");
+    expect(loggedErrors).toContain("sandbox.verification_llm_timeout");
+    expect(loggedErrors).not.toContain("sk-proj-verify-timeout-secret-123");
+    expect(loggedErrors).not.toContain("e2b_verify_timeout_secret_123");
+
+    errorSpy.mockRestore();
+    infoSpy.mockRestore();
+  });
 });

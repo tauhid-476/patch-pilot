@@ -4,13 +4,13 @@
 
 **Blocked by:** 12 (Post review comment to GitHub), 14 (1-Click Demo Mode)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **TDD:** yes
 
-- [ ] Every external call has an explicit timeout and fails with a structured error
-- [ ] Structured logs are consistent and never contain secrets
-- [ ] A redaction test proves keys/tokens/connection strings are stripped from prompts and sandbox logs
-- [ ] `.env.example` lists every variable with safe defaults; setup docs are complete
-- [ ] Neon branch workflow (dev/preview/production), pooled vs direct connection strings, and pgvector extension setup are documented and work with the same migrations
-- [ ] Tests cover timeout handling and redaction
+- [x] Every external call has an explicit timeout and fails with a structured error
+- [x] Structured logs are consistent and never contain secrets
+- [x] A redaction test proves keys/tokens/connection strings are stripped from prompts and sandbox logs
+- [x] `.env.example` lists every variable with safe defaults; setup docs are complete
+- [x] Neon branch workflow (dev/preview/production), pooled vs direct connection strings, and pgvector extension setup are documented and work with the same migrations
+- [x] Tests cover timeout handling and redaction

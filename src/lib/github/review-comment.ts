@@ -7,6 +7,7 @@ import type {
   PrReviewRecord,
   ReviewFindingRecord,
 } from "@/lib/reviews/repository";
+import { logEvent } from "@/lib/logging";
 import { normalizeRelativeRepoPath } from "@/lib/sandbox/patch";
 import { redactSecrets } from "@/lib/sandbox/redact";
 import {
@@ -667,15 +668,17 @@ function isTransientPostingError(error: unknown): boolean {
 function logReviewCommentInfo(
   event: string,
   details: Record<string, string | number | boolean | null | undefined>,
+  knownSecrets: readonly (string | null | undefined)[] = [],
 ): void {
-  console.info(JSON.stringify({ event, ...details }));
+  logEvent("info", event, details, knownSecrets);
 }
 
 function logReviewCommentWarn(
   event: string,
   details: Record<string, string | number | boolean | null | undefined>,
+  knownSecrets: readonly (string | null | undefined)[] = [],
 ): void {
-  console.warn(JSON.stringify({ event, ...details }));
+  logEvent("warn", event, details, knownSecrets);
 }
 
 /**
@@ -705,14 +708,18 @@ export async function postReviewCommentToGitHub(
       comments: formatted.comments,
     });
 
-    logReviewCommentInfo("github.review_comment_posted", {
-      reviewId: input.reviewId,
-      repoId: input.repoId,
-      prNumber: input.review.prNumber,
-      githubReviewId: posted.reviewId,
-      inlineCommentsPosted: posted.commentsPosted,
-      totalFindings: input.findings.length,
-    });
+    logReviewCommentInfo(
+      "github.review_comment_posted",
+      {
+        reviewId: input.reviewId,
+        repoId: input.repoId,
+        prNumber: input.review.prNumber,
+        githubReviewId: posted.reviewId,
+        inlineCommentsPosted: posted.commentsPosted,
+        totalFindings: input.findings.length,
+      },
+      input.knownSecrets,
+    );
 
     return {
       status: "posted",
@@ -728,12 +735,16 @@ export async function postReviewCommentToGitHub(
       error.status === 422 &&
       formatted.comments.length > 0
     ) {
-      logReviewCommentWarn("github.review_inline_fallback", {
-        reviewId: input.reviewId,
-        repoId: input.repoId,
-        prNumber: input.review.prNumber,
-        droppedInlineCount: formatted.comments.length,
-      });
+      logReviewCommentWarn(
+        "github.review_inline_fallback",
+        {
+          reviewId: input.reviewId,
+          repoId: input.repoId,
+          prNumber: input.review.prNumber,
+          droppedInlineCount: formatted.comments.length,
+        },
+        input.knownSecrets,
+      );
 
       try {
         const fallback = formatPullRequestReviewComment({
@@ -754,14 +765,18 @@ export async function postReviewCommentToGitHub(
           comments: [],
         });
 
-        logReviewCommentInfo("github.review_comment_posted", {
-          reviewId: input.reviewId,
-          repoId: input.repoId,
-          prNumber: input.review.prNumber,
-          githubReviewId: posted.reviewId,
-          inlineCommentsPosted: 0,
-          totalFindings: input.findings.length,
-        });
+        logReviewCommentInfo(
+          "github.review_comment_posted",
+          {
+            reviewId: input.reviewId,
+            repoId: input.repoId,
+            prNumber: input.review.prNumber,
+            githubReviewId: posted.reviewId,
+            inlineCommentsPosted: 0,
+            totalFindings: input.findings.length,
+          },
+          input.knownSecrets,
+        );
 
         return {
           status: "posted",

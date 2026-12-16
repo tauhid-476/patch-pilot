@@ -22,6 +22,7 @@ import type { ReviewAiRequestedEventData } from "@/lib/inngest/events";
 import type { RepoStore, RepositoryRecord } from "@/lib/repos/repository";
 import { parseUnifiedDiff } from "@/lib/reviews/diff-parser";
 import type { ReviewStore } from "@/lib/reviews/repository";
+import { sanitizeErrorMessage } from "@/lib/sandbox/redact";
 import {
   assertDemoRateLimit,
   type DemoRateLimitConfig,
@@ -344,10 +345,10 @@ export async function triggerDemoReview(
     await deps.reviewStore
       .failReview({
         reviewId: review.id,
-        errorMessage:
-          error instanceof Error
-            ? error.message
-            : "Could not enqueue demo review job.",
+        errorMessage: sanitizeErrorMessage(
+          error,
+          "Could not enqueue demo review job.",
+        ),
       })
       .catch(() => {});
     throw error;

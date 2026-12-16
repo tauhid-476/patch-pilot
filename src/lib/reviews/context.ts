@@ -2,7 +2,9 @@ import {
   EmbeddingsConfigurationError,
   EmbeddingsKeyError,
 } from "@/lib/embeddings/client";
+import { logEvent } from "@/lib/logging";
 import type { ParsedDiffFile } from "@/lib/reviews/diff-parser";
+import { redactSecrets } from "@/lib/sandbox/redact";
 import {
   hybridSearchRepository,
   type HybridSearchDeps,
@@ -68,7 +70,7 @@ export function buildFileSearchQuery(file: ParsedDiffFile): string {
     }
   }
 
-  const combined = parts.join("\n").trim();
+  const combined = redactSecrets(parts.join("\n").trim());
   return combined.length > MAX_FILE_QUERY_CHARS
     ? combined.slice(0, MAX_FILE_QUERY_CHARS)
     : combined;
@@ -78,7 +80,7 @@ function logContextWarning(
   event: string,
   meta: Record<string, unknown>,
 ): void {
-  console.warn(JSON.stringify({ event, ...meta }));
+  logEvent("warn", event, meta);
 }
 
 /**
@@ -224,6 +226,7 @@ export function buildReviewPrompt(input: {
   headBranch: string | null;
   changedFiles: readonly ParsedDiffFile[];
   fileContexts: readonly FileRagContext[];
+  knownSecrets?: readonly (string | null | undefined)[];
 }): string {
   const lines: string[] = [
     `Pull Request #${input.prNumber}: ${input.prTitle}`,
@@ -323,5 +326,5 @@ export function buildReviewPrompt(input: {
     "Do not invent issues that are not supported by the diff or context.",
   );
 
-  return lines.join("\n");
+  return redactSecrets(lines.join("\n"), input.knownSecrets);
 }

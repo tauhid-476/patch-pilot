@@ -1,3 +1,5 @@
+import { logEvent } from "@/lib/logging";
+
 type LogDetail = string | number | boolean | null | undefined;
 
 /**
@@ -9,5 +11,5 @@ export function logCredentialEvent(
   event: string,
   details: Record<string, LogDetail> = {},
 ): void {
-  console.error(JSON.stringify({ event, ...details }));
+  logEvent("error", event, details);
 }

@@ -42,7 +42,11 @@ vi.mock("e2b", () => {
 });
 
 import { AuthenticationError, CommandExitError } from "e2b";
-import { createE2bSandboxClient, SandboxAuthError } from "./client";
+import {
+  createE2bSandboxClient,
+  SandboxAuthError,
+  SandboxUnavailableError,
+} from "./client";
 
 describe("createE2bSandboxClient", () => {
   beforeEach(() => {
@@ -96,11 +100,74 @@ describe("createE2bSandboxClient", () => {
   });
 
   it("maps E2B authentication errors to SandboxAuthError", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     createMock.mockRejectedValueOnce(new AuthenticationError("Invalid key"));
 
     const client = createE2bSandboxClient();
     await expect(
       client.create({ apiKey: "e2b_bad_key_12345" }),
     ).rejects.toBeInstanceOf(SandboxAuthError);
+    errorSpy.mockRestore();
+  });
+
+  it("enforces explicit timeouts on create, command runs, file I/O, and kill with structured 504 errors", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const client = createE2bSandboxClient();
+
+    createMock.mockImplementationOnce(() => new Promise(() => {}));
+    await expect(
+      client.create({
+        apiKey: "e2b_timeout_key_12345",
+        requestTimeoutMs: 20,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof SandboxUnavailableError &&
+        err.status === 504 &&
+        err.code === "timeout" &&
+        err.timedOut === true,
+    );
+
+    const sandbox = await client.create({
+      apiKey: "e2b_timeout_key_12345",
+      requestTimeoutMs: 20,
+    });
+
+    runMock.mockImplementationOnce(() => new Promise(() => {}));
+    await expect(
+      sandbox.commands.run("npm test", { timeoutMs: 20 }),
+    ).rejects.toMatchObject({
+      name: "SandboxUnavailableError",
+      status: 504,
+      code: "timeout",
+      timedOut: true,
+    });
+
+    readMock.mockImplementationOnce(() => new Promise(() => {}));
+    await expect(sandbox.files.read("/tmp/a.ts")).rejects.toMatchObject({
+      name: "SandboxUnavailableError",
+      status: 504,
+      code: "timeout",
+    });
+
+    writeMock.mockImplementationOnce(() => new Promise(() => {}));
+    await expect(sandbox.files.write("/tmp/a.ts", "x")).rejects.toMatchObject({
+      name: "SandboxUnavailableError",
+      status: 504,
+      code: "timeout",
+    });
+
+    killMock.mockImplementationOnce(() => new Promise(() => {}));
+    await expect(sandbox.kill()).rejects.toMatchObject({
+      name: "SandboxUnavailableError",
+      status: 504,
+      code: "timeout",
+    });
+
+    const logged = errorSpy.mock.calls.flat().join("\n");
+    expect(logged).toContain("sandbox.api_error");
+    expect(logged).toContain("timeout");
+    expect(logged).not.toContain("e2b_timeout_key_12345");
+    errorSpy.mockRestore();
   });
 });

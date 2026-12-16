@@ -172,6 +172,30 @@ describe("validateCredential", () => {
     expect(calls[0]?.init.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it("fails closed with structured timeout logging when validation exceeds timeoutMs", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const hangingFetch = vi.fn(
+      () => new Promise<Response>(() => {}),
+    ) as unknown as typeof fetch;
+
+    const result = await validateCredential("openai", API_KEY, {
+      fetchImpl: hangingFetch,
+      timeoutMs: 25,
+    });
+
+    expect(result.valid).toBe(false);
+    expect(result.message).toContain("timed out");
+    expect(result.message).not.toContain(API_KEY);
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    const logged = String(warn.mock.calls[0]?.[0]);
+    const parsed = JSON.parse(logged) as Record<string, unknown>;
+    expect(parsed.event).toBe("credential.validation_timeout");
+    expect(parsed.status).toBe(504);
+    expect(logged).not.toContain(API_KEY);
+    warn.mockRestore();
+  });
+
   it("rejects an empty key without making a request", async () => {
     const fetchImpl = fakeFetch([]);
 

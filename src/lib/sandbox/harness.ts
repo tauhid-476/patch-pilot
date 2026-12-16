@@ -4,6 +4,7 @@ import type { CredentialRepository } from "@/lib/credentials/repository";
 import { resolveProviderCredential } from "@/lib/credentials/service";
 import { getDemoRepoConfig, getDemoSeedFiles } from "@/lib/demo/seed-repo";
 import type { GitHubAppClient } from "@/lib/github/client";
+import { logEvent, type LogLevel } from "@/lib/logging";
 import type { RepoStore } from "@/lib/repos/repository";
 import { isValidUuid, RepositoryNotFoundError } from "@/lib/repos/service";
 import {
@@ -213,10 +214,12 @@ export function normalizeOptionalCommand(
 }
 
 function logSandboxEvent(
+  level: LogLevel,
   event: string,
   details: Record<string, string | number | boolean | null | undefined>,
+  knownSecrets: readonly (string | null | undefined)[] = [],
 ): void {
-  console.info(JSON.stringify({ event, ...details }));
+  logEvent(level, event, details, knownSecrets);
 }
 
 type DetectedEnvironment = {
@@ -351,7 +354,7 @@ export async function withE2bSandbox<T>(
     metadata: options.metadata,
   });
 
-  logSandboxEvent("sandbox.created", {
+  logSandboxEvent("info", "sandbox.created", {
     sandboxId: sandbox.sandboxId,
     credentialSource,
   });
@@ -378,7 +381,7 @@ export async function withE2bSandbox<T>(
       const killed = await sandbox.kill();
       teardown.killed = Boolean(killed);
       teardown.durationMs = Math.max(0, now() - killStart);
-      logSandboxEvent("sandbox.killed", {
+      logSandboxEvent("info", "sandbox.killed", {
         sandboxId: sandbox.sandboxId,
         killed: teardown.killed,
         durationMs: teardown.durationMs,
@@ -390,10 +393,15 @@ export async function withE2bSandbox<T>(
         killError instanceof Error ? killError.message : "Sandbox kill failed.",
         [apiKey],
       );
-      logSandboxEvent("sandbox.kill_failed", {
-        sandboxId: sandbox.sandboxId,
-        durationMs: teardown.durationMs,
-      });
+      logSandboxEvent(
+        "warn",
+        "sandbox.kill_failed",
+        {
+          sandboxId: sandbox.sandboxId,
+          durationMs: teardown.durationMs,
+        },
+        [apiKey],
+      );
     } finally {
       options.onTeardown?.(teardown);
     }
