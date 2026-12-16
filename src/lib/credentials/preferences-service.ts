@@ -9,6 +9,7 @@ import {
   isLlmProvider,
   isValidEmbeddingModelForProvider,
   isValidModelForProvider,
+  LLM_PROVIDERS,
   type EmbeddingProvider,
   type LlmProvider,
 } from "./providers";
@@ -238,15 +239,75 @@ export async function resolveActiveLlmConfig(
   } = {},
 ): Promise<ResolvedLlmConfig> {
   const prefs = await getAiPreferences(prefRepo, userId);
-  const resolved = await resolveProviderCredential(
+  const preferredUser = await resolveProviderCredential(
+    credRepo,
+    userId,
+    prefs.llmProvider,
+    { masterKey: options.masterKey, env: options.env, allowPlatformFallback: false },
+  );
+
+  if (preferredUser.apiKey) {
+    return {
+      ...preferredUser,
+      llmProvider: prefs.llmProvider,
+      llmModel: prefs.llmModel,
+    };
+  }
+
+  if (!options.allowPlatformFallback) {
+    return {
+      ...preferredUser,
+      llmProvider: prefs.llmProvider,
+      llmModel: prefs.llmModel,
+    };
+  }
+
+  // In Demo Mode, check any other stored user BYOK LLM key before falling back
+  // to platform keys so per-user keys always win.
+  for (const candidate of LLM_PROVIDERS) {
+    if (candidate === prefs.llmProvider) continue;
+    const otherUser = await resolveProviderCredential(credRepo, userId, candidate, {
+      masterKey: options.masterKey,
+      env: options.env,
+      allowPlatformFallback: false,
+    });
+    if (otherUser.apiKey) {
+      return {
+        ...otherUser,
+        llmProvider: candidate,
+        llmModel: getDefaultModelForProvider(candidate),
+      };
+    }
+  }
+
+  const preferredPlatform = await resolveProviderCredential(
     credRepo,
     userId,
     prefs.llmProvider,
     options,
   );
+  if (preferredPlatform.apiKey) {
+    return {
+      ...preferredPlatform,
+      llmProvider: prefs.llmProvider,
+      llmModel: prefs.llmModel,
+    };
+  }
+
+  for (const candidate of LLM_PROVIDERS) {
+    if (candidate === prefs.llmProvider) continue;
+    const otherPlatform = await resolveProviderCredential(credRepo, userId, candidate, options);
+    if (otherPlatform.apiKey) {
+      return {
+        ...otherPlatform,
+        llmProvider: candidate,
+        llmModel: getDefaultModelForProvider(candidate),
+      };
+    }
+  }
 
   return {
-    ...resolved,
+    ...preferredPlatform,
     llmProvider: prefs.llmProvider,
     llmModel: prefs.llmModel,
   };

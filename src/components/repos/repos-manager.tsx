@@ -18,6 +18,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { CornerMarks, SectionLabel } from "@/components/brand/blueprint";
+import { DemoRunButton } from "@/components/demo/demo-run-button";
 import { ChunkBrowser } from "@/components/repos/chunk-browser";
 import { HybridSearchPanel } from "@/components/repos/hybrid-search-panel";
 import { SandboxSmokeTestPanel } from "@/components/repos/sandbox-smoke-test-panel";
@@ -615,22 +616,29 @@ export function ReposManager({
             </EmptyHeader>
             {githubAppConfigured ? (
               <EmptyContent>
-                {installations.length > 0 ? (
-                  <Button type="button" onClick={handleOpenAddDialog}>
-                    <Plus className="size-3.5" />
-                    Add repository
-                  </Button>
-                ) : (
-                  <a
-                    href="/api/github/install"
-                    className={buttonVariants({ variant: "default" })}
-                  >
-                    <Plus className="size-3.5" />
-                    Install GitHub App
-                  </a>
-                )}
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  {installations.length > 0 ? (
+                    <Button type="button" onClick={handleOpenAddDialog}>
+                      <Plus className="size-3.5" />
+                      Add repository
+                    </Button>
+                  ) : (
+                    <a
+                      href="/api/github/install"
+                      className={buttonVariants({ variant: "default" })}
+                    >
+                      <Plus className="size-3.5" />
+                      Install GitHub App
+                    </a>
+                  )}
+                  <DemoRunButton variant="outline" size="default" />
+                </div>
               </EmptyContent>
-            ) : null}
+            ) : (
+              <EmptyContent>
+                <DemoRunButton size="default" />
+              </EmptyContent>
+            )}
           </Empty>
         ) : (
           <div className="overflow-hidden rounded-lg border border-paper/10 bg-ink-900">
@@ -676,15 +684,24 @@ export function ReposManager({
                           <span className="font-mono text-xs">
                             {repo.owner}/{repo.name}
                           </span>
-                          <a
-                            href={`https://github.com/${repo.owner}/${repo.name}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            aria-label={`Open ${repo.owner}/${repo.name} on GitHub`}
-                            className="text-ink-500 transition-colors hover:text-paper-50"
-                          >
-                            <ExternalLink className="size-3.5" />
-                          </a>
+                          {repo.isDemo ? (
+                            <Badge
+                              variant="outline"
+                              className="h-5 rounded-sm border-signal-400/35 bg-signal-400/10 px-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-signal-400"
+                            >
+                              DEMO
+                            </Badge>
+                          ) : (
+                            <a
+                              href={`https://github.com/${repo.owner}/${repo.name}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              aria-label={`Open ${repo.owner}/${repo.name} on GitHub`}
+                              className="text-ink-500 transition-colors hover:text-paper-50"
+                            >
+                              <ExternalLink className="size-3.5" />
+                            </a>
+                          )}
                         </div>
                       </TableCell>
                       <TableCell className="px-4">
@@ -733,7 +750,7 @@ export function ReposManager({
                             <Braces className="size-3" />
                             Inspect
                           </Button>
-                          {githubAppConfigured ? (
+                          {githubAppConfigured || repo.isDemo ? (
                             <Button
                               type="button"
                               variant="outline"

@@ -13,6 +13,7 @@ import {
   userCredentials,
   verification,
   webhookDeliveries,
+  demoRuns,
 } from "./schema";
 
 function columnNames(table: Parameters<typeof getTableConfig>[0]) {
@@ -46,10 +47,20 @@ describe("database schema", () => {
         "last_indexed_commit",
         "embedding_provider",
         "embedding_model",
+        "is_demo",
         "status",
         "created_at",
       ]),
     );
+  });
+
+  it("tracks demo_runs with user and time indexes for rate limiting", () => {
+    const config = getTableConfig(demoRuns);
+    expect(config.name).toBe("demo_runs");
+    expect(columnNames(demoRuns)).toEqual(
+      expect.arrayContaining(["id", "user_id", "review_id", "created_at"]),
+    );
+    expect(config.foreignKeys[0]?.onDelete).toBe("cascade");
   });
 
   it("tracks GitHub App installations per user with cascade delete", () => {

@@ -2,6 +2,7 @@ import { NonRetriableError } from "inngest";
 import { getAiPreferencesRepository } from "@/lib/credentials/preferences-repository";
 import { getCredentialRepository } from "@/lib/credentials/repository";
 import { getGitHubAppClient } from "@/lib/github/client";
+import { isGitHubAppConfigured } from "@/lib/github/config";
 import { inngest } from "@/lib/inngest/client";
 import {
   reviewCommentRequestedEvent,
@@ -138,7 +139,7 @@ export const verifyPullRequestFixes = inngest.createFunction(
         reviewStore: getReviewStore(),
         credRepo: getCredentialRepository(),
         prefRepo: getAiPreferencesRepository(),
-        githubClient: getGitHubAppClient(),
+        githubClient: isGitHubAppConfigured() ? getGitHubAppClient() : undefined,
       },
       {
         event,

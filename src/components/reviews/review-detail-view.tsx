@@ -343,7 +343,7 @@ export function ReviewDetailView({ initialReview }: ReviewDetailViewProps) {
     if (!isInProgress) return;
     const timer = setInterval(() => {
       void fetchLatest();
-    }, 5000);
+    }, 3000);
     return () => clearInterval(timer);
   }, [isInProgress, fetchLatest]);
 
@@ -434,6 +434,14 @@ export function ReviewDetailView({ initialReview }: ReviewDetailViewProps) {
                 />
                 {isVerifying ? "VERIFYING" : statusCfg.label}
               </Badge>
+              {review.deliveryId?.startsWith("demo-") ? (
+                <Badge
+                  variant="outline"
+                  className="h-6 rounded-sm border-signal-400/35 bg-signal-400/10 px-2 font-mono text-[10px] uppercase tracking-[0.12em] text-signal-400"
+                >
+                  DEMO MODE
+                </Badge>
+              ) : null}
             </div>
 
             <h1 className="text-2xl font-semibold tracking-[-0.03em] text-paper-50 sm:text-3xl">

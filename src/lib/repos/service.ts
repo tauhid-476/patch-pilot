@@ -33,6 +33,7 @@ export type PublicRepository = {
   lastIndexedCommit: string | null;
   embeddingProvider: EmbeddingProvider | null;
   embeddingModel: string | null;
+  isDemo?: boolean;
   status: RepositoryStatus;
   chunkCount: number;
   createdAt: string;
@@ -118,6 +119,7 @@ export function toPublicRepository(record: RepositoryRecord): PublicRepository {
     lastIndexedCommit: record.lastIndexedCommit,
     embeddingProvider: record.embeddingProvider ?? null,
     embeddingModel: record.embeddingModel ?? null,
+    isDemo: Boolean(record.isDemo),
     status: record.status,
     chunkCount: record.chunkCount ?? 0,
     createdAt: record.createdAt.toISOString(),

@@ -1,6 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PublicReview } from "@/lib/reviews/service";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
+
 import { ReviewsList } from "./reviews-list";
 
 const SAMPLE_REVIEW: PublicReview = {
@@ -109,6 +114,7 @@ describe("ReviewsList", () => {
 
     expect(html).toContain("No pull request reviews yet");
     expect(html).toContain("Connect repository");
+    expect(html).toContain("Run 1-Click Demo");
   });
 
   it("renders summary, token/cost metrics, and failure error messages when populated", () => {

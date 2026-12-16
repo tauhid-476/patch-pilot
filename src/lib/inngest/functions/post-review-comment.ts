@@ -1,4 +1,5 @@
 import { getGitHubAppClient } from "@/lib/github/client";
+import { isGitHubAppConfigured } from "@/lib/github/config";
 import { logGitHubEvent } from "@/lib/github/log";
 import {
   postReviewCommentToGitHub,
@@ -20,7 +21,7 @@ import { getReviewStore, type ReviewStore } from "@/lib/reviews/repository";
 export type PostReviewCommentDeps = {
   repoStore: Pick<RepoStore, "findRepositoryById">;
   reviewStore: Pick<ReviewStore, "findById" | "listFindingsByReview">;
-  githubClient: PostReviewCommentGitHubClient;
+  githubClient?: PostReviewCommentGitHubClient | null;
 };
 
 export type ExecutePostReviewCommentResult =
@@ -102,9 +103,18 @@ export async function executePostReviewComment(
     };
   }
 
+  const githubClient = deps.githubClient;
+  if (!githubClient) {
+    return {
+      status: "skipped",
+      reviewId,
+      reason: "missing_installation",
+    };
+  }
+
   const outcome = await ctx.step.run("post-github-review-comment", async () =>
     postReviewCommentToGitHub(
-      { githubClient: deps.githubClient },
+      { githubClient },
       {
         installationId: loaded.repo.installationId,
         owner: loaded.repo.owner,
@@ -153,8 +163,8 @@ export const postPullRequestReviewComment = inngest.createFunction(
     },
   },
   async ({ event, step, logger }) => {
-    const client = getGitHubAppClient();
-    if (!client.createPullRequestReview) {
+    const client = isGitHubAppConfigured() ? getGitHubAppClient() : null;
+    if (client && !client.createPullRequestReview) {
       throw new Error(
         "GitHub App client does not implement createPullRequestReview.",
       );
@@ -164,9 +174,11 @@ export const postPullRequestReviewComment = inngest.createFunction(
       {
         repoStore: getRepoStore(),
         reviewStore: getReviewStore(),
-        githubClient: {
-          createPullRequestReview: client.createPullRequestReview,
-        },
+        githubClient: client?.createPullRequestReview
+          ? {
+              createPullRequestReview: client.createPullRequestReview,
+            }
+          : null,
       },
       {
         event,

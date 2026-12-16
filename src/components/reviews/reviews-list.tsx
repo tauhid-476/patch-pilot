@@ -20,6 +20,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { CornerMarks, SectionLabel } from "@/components/brand/blueprint";
+import { DemoRunButton } from "@/components/demo/demo-run-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -163,6 +164,14 @@ function ReviewRowCard({ review }: { review: PublicReview }) {
               >
                 PR #{review.prNumber}
               </Badge>
+              {review.deliveryId?.startsWith("demo-") ? (
+                <Badge
+                  variant="outline"
+                  className="h-5 rounded-sm border-signal-400/35 bg-signal-400/10 px-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-signal-400"
+                >
+                  DEMO
+                </Badge>
+              ) : null}
               <h3 className="truncate text-sm font-medium text-paper-50 transition-colors group-hover:text-signal-400">
                 {review.prTitle}
               </h3>
@@ -497,6 +506,8 @@ export function ReviewsList({
             />
             {refreshing ? "Refreshing..." : "Refresh"}
           </Button>
+
+          <DemoRunButton size="sm" />
         </div>
       </div>
 
@@ -563,14 +574,19 @@ export function ReviewsList({
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            {reviews.length === 0 && connectedRepoCount === 0 ? (
-              <Link
-                href="/dashboard/repos"
-                className={buttonVariants({ variant: "default" })}
-              >
-                <FolderGit2 className="size-3.5" />
-                Connect repository
-              </Link>
+            {reviews.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <DemoRunButton size="default" />
+                {connectedRepoCount === 0 ? (
+                  <Link
+                    href="/dashboard/repos"
+                    className={buttonVariants({ variant: "outline" })}
+                  >
+                    <FolderGit2 className="size-3.5" />
+                    Connect repository
+                  </Link>
+                ) : null}
+              </div>
             ) : statusFilter !== "all" ? (
               <Button
                 type="button"

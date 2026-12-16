@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, or } from "drizzle-orm";
 import { getDb, type Database } from "@/db";
 import {
   prReviews,
@@ -143,6 +143,11 @@ export type ReviewStore = {
     options?: ListReviewsOptions,
   ): Promise<ReviewListItem[]>;
   countReviewsByUser(userId: string): Promise<number>;
+  countVerifiedFindingsByUser?(userId: string): Promise<number>;
+  findActiveDemoReviewByUser?(
+    userId: string,
+    since: Date,
+  ): Promise<PrReviewRecord | null>;
 };
 
 const reviewColumns = {
@@ -454,6 +459,65 @@ export function createDrizzleReviewStore(db: Database): ReviewStore {
         .where(eq(repositories.userId, userId));
 
       return Number(row?.total ?? 0);
+    },
+
+    async countVerifiedFindingsByUser(userId) {
+      const [row] = await db
+        .select({ total: count() })
+        .from(reviewFindings)
+        .innerJoin(prReviews, eq(reviewFindings.reviewId, prReviews.id))
+        .innerJoin(repositories, eq(prReviews.repoId, repositories.id))
+        .where(
+          and(
+            eq(repositories.userId, userId),
+            eq(reviewFindings.verificationStatus, "verified_pass"),
+          ),
+        );
+
+      return Number(row?.total ?? 0);
+    },
+
+    async findActiveDemoReviewByUser(userId, since) {
+      const [inProgressReview] = await db
+        .select(reviewColumns)
+        .from(prReviews)
+        .innerJoin(repositories, eq(prReviews.repoId, repositories.id))
+        .where(
+          and(
+            eq(repositories.userId, userId),
+            eq(repositories.isDemo, true),
+            gte(prReviews.createdAt, since),
+            or(
+              eq(prReviews.status, "pending"),
+              eq(prReviews.status, "running"),
+            ),
+          ),
+        )
+        .orderBy(desc(prReviews.createdAt))
+        .limit(1);
+
+      if (inProgressReview) {
+        return normalizeReviewRow(inProgressReview);
+      }
+
+      const [verifyingReview] = await db
+        .select(reviewColumns)
+        .from(prReviews)
+        .innerJoin(repositories, eq(prReviews.repoId, repositories.id))
+        .innerJoin(reviewFindings, eq(reviewFindings.reviewId, prReviews.id))
+        .where(
+          and(
+            eq(repositories.userId, userId),
+            eq(repositories.isDemo, true),
+            gte(prReviews.createdAt, since),
+            eq(prReviews.status, "completed"),
+            eq(reviewFindings.verificationStatus, "pending"),
+          ),
+        )
+        .orderBy(desc(prReviews.createdAt))
+        .limit(1);
+
+      return verifyingReview ? normalizeReviewRow(verifyingReview) : null;
     },
   };
 }

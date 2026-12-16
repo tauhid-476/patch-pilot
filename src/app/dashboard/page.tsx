@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { SectionLabel } from "@/components/brand/blueprint";
+import { CornerMarks, SectionLabel } from "@/components/brand/blueprint";
+import { DemoRunButton } from "@/components/demo/demo-run-button";
 import { logCredentialEvent } from "@/lib/credentials/log";
 import { getCredentialRepository } from "@/lib/credentials/repository";
 import { listCredentials } from "@/lib/credentials/service";
@@ -19,7 +20,8 @@ export const metadata: Metadata = {
 
 export default async function DashboardPage() {
   const session = await requireServerSession();
-  const [credentials, repoCount, reviewCount] = await Promise.all([
+  const reviewStore = getReviewStore();
+  const [credentials, repoCount, reviewCount, verifiedCount] = await Promise.all([
     listCredentials(getCredentialRepository(), session.user.id).catch(() => {
       logCredentialEvent("credentials.dashboard_count_failed");
       return [];
@@ -30,18 +32,21 @@ export default async function DashboardPage() {
         logGitHubEvent("repos.dashboard_count_failed");
         return 0;
       }),
-    getReviewStore()
+    reviewStore
       .countReviewsByUser(session.user.id)
       .catch(() => {
         logGitHubEvent("reviews.dashboard_count_failed");
         return 0;
       }),
+    reviewStore.countVerifiedFindingsByUser
+      ? reviewStore.countVerifiedFindingsByUser(session.user.id).catch(() => 0)
+      : Promise.resolve(0),
   ]);
 
   const metrics = [
     { label: "Connected repos", value: String(repoCount) },
     { label: "Reviews run", value: String(reviewCount) },
-    { label: "Verified fixes", value: "0" },
+    { label: "Verified fixes", value: String(verifiedCount) },
     { label: "BYOK keys", value: String(credentials.length) },
   ];
 
@@ -88,6 +93,34 @@ export default async function DashboardPage() {
             </p>
           </div>
         ))}
+      </section>
+
+      {/* 1-Click Demo Mode */}
+      <section
+        aria-label="1-Click Demo Mode"
+        className="relative border border-signal-400/25 bg-ink-900 p-6"
+      >
+        <CornerMarks className="text-signal-400/60" />
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="max-w-2xl space-y-2">
+            <p className="mono-label text-[10px] text-signal-400">
+              [ 1-Click Demo Mode · No GitHub App or BYOK Keys Required ]
+            </p>
+            <h2 className="text-lg font-medium tracking-[-0.02em] text-paper-50">
+              Run the full AI review + E2B sandbox verification pipeline
+            </h2>
+            <p className="text-sm leading-relaxed text-ink-400">
+              Seeds{" "}
+              <span className="font-mono text-xs text-ink-200">
+                patchpilot-demo/checkout-guard
+              </span>{" "}
+              with an intentional discount calculation bug and a Vitest suite
+              (1 passing, 1 failing), reviews PR #1 with platform fallback keys,
+              and verifies the fix inside an isolated E2B Firecracker microVM.
+            </p>
+          </div>
+          <DemoRunButton size="default" />
+        </div>
       </section>
 
       <section className="grid gap-5 md:grid-cols-3">

@@ -12,6 +12,7 @@ import { resolveActiveLlmConfig } from "@/lib/credentials/preferences-service";
 import type { LlmProvider } from "@/lib/credentials/providers";
 import type { CredentialRepository } from "@/lib/credentials/repository";
 import { resolveProviderCredential } from "@/lib/credentials/service";
+import { getDemoRepoConfig, getDemoSeedFiles } from "@/lib/demo/seed-repo";
 import type { GitHubAppClient } from "@/lib/github/client";
 import type { StepRunnerLike } from "@/lib/inngest/functions/reindex-repo";
 import type { RepoStore } from "@/lib/repos/repository";
@@ -964,9 +965,13 @@ export async function executeFixVerificationLoop(
     credentials.llmApiKey,
     credentials.githubToken,
     process.env.DATABASE_URL,
+    process.env.DATABASE_URL_UNPOOLED,
+    process.env.CREDENTIALS_ENCRYPTION_KEY,
   ];
   const branch = loaded.review.headBranch?.trim() || loaded.repo.defaultBranch;
   const repoFullName = `${loaded.repo.owner}/${loaded.repo.name}`;
+  const useDemoSeedFiles =
+    Boolean(loaded.repo.isDemo) && !getDemoRepoConfig().useRemoteGithubClone;
 
   const execution = await step.run("run-sandbox-verification", async () => {
     const teardown: SandboxTeardownResult = {
@@ -1004,6 +1009,7 @@ export async function executeFixVerificationLoop(
             name: loaded.repo.name,
             branch,
             githubToken: credentials.githubToken,
+            ...(useDemoSeedFiles ? { seedFiles: getDemoSeedFiles() } : {}),
             installCommand: input.installCommand,
             testCommand: input.testCommand,
             knownSecrets,

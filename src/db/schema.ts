@@ -227,6 +227,7 @@ export const repositories = pgTable(
     lastIndexedCommit: text("last_indexed_commit"),
     embeddingProvider: text("embedding_provider").$type<EmbeddingProvider>(),
     embeddingModel: text("embedding_model"),
+    isDemo: boolean("is_demo").notNull().default(false),
     status: text("status")
       .$type<RepositoryStatus>()
       .notNull()
@@ -236,10 +237,14 @@ export const repositories = pgTable(
       .defaultNow(),
   },
   (table) => [
-    uniqueIndex("repositories_owner_name_unique").on(
+    uniqueIndex("repositories_user_owner_name_unique").on(
+      table.userId,
       table.owner,
       table.name,
     ),
+    uniqueIndex("repositories_github_owner_name_unique")
+      .on(table.owner, table.name)
+      .where(sql`${table.isDemo} = false`),
     index("repositories_user_id_idx").on(table.userId),
   ],
 );
@@ -386,6 +391,24 @@ export const webhookDeliveries = pgTable(
   ],
 );
 
+export const demoRuns = pgTable(
+  "demo_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    reviewId: uuid("review_id"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("demo_runs_user_created_idx").on(table.userId, table.createdAt),
+    index("demo_runs_created_idx").on(table.createdAt),
+  ],
+);
+
 export type User = typeof user.$inferSelect;
 export type Session = typeof session.$inferSelect;
 export type Account = typeof account.$inferSelect;
@@ -406,3 +429,5 @@ export type ReviewFinding = typeof reviewFindings.$inferSelect;
 export type NewReviewFinding = typeof reviewFindings.$inferInsert;
 export type WebhookDelivery = typeof webhookDeliveries.$inferSelect;
 export type NewWebhookDelivery = typeof webhookDeliveries.$inferInsert;
+export type DemoRun = typeof demoRuns.$inferSelect;
+export type NewDemoRun = typeof demoRuns.$inferInsert;

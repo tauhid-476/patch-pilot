@@ -10,6 +10,7 @@ import {
   unauthorizedResponse,
 } from "@/lib/repos/http";
 import { getRepoStore } from "@/lib/repos/repository";
+import { isValidUuid } from "@/lib/repos/service";
 import { createE2bSandboxClient } from "@/lib/sandbox/client";
 import { runSandboxBaseline } from "@/lib/sandbox/harness";
 
@@ -33,10 +34,16 @@ export async function POST(request: Request, context: RouteContext) {
     typeof body?.testCommand === "string" ? body.testCommand : undefined;
 
   try {
+    const repoStore = getRepoStore();
+    const targetRepo =
+      isValidUuid(id) && repoStore?.findRepositoryById
+        ? await repoStore.findRepositoryById(userId, id)
+        : null;
+
     const result = await runSandboxBaseline(
       {
         credRepo: getCredentialRepository(),
-        repoStore: getRepoStore(),
+        repoStore,
         githubClient: isGitHubAppConfigured()
           ? getGitHubAppClient()
           : undefined,
@@ -48,6 +55,7 @@ export async function POST(request: Request, context: RouteContext) {
         branch,
         installCommand,
         testCommand,
+        ...(targetRepo?.isDemo ? { allowPlatformFallback: true } : {}),
       },
     );
 

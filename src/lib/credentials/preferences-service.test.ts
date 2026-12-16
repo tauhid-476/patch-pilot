@@ -256,4 +256,23 @@ describe("AI preferences service", () => {
       source: "user",
     });
   });
+
+  it("falls back to any configured platform LLM key in demo mode when user has no BYOK keys", async () => {
+    const prefRepo = createFakePrefRepo();
+    const credRepo = createFakeCredRepo();
+
+    const resolved = await resolveActiveLlmConfig(credRepo, prefRepo, "user_no_keys", {
+      masterKey: MASTER_KEY,
+      allowPlatformFallback: true,
+      env: { PLATFORM_ANTHROPIC_API_KEY: "sk-ant-platform-demo" },
+    });
+
+    expect(resolved).toEqual({
+      provider: "anthropic",
+      llmProvider: "anthropic",
+      llmModel: "claude-sonnet-4-6",
+      apiKey: "sk-ant-platform-demo",
+      source: "platform",
+    });
+  });
 });

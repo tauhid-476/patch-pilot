@@ -38,6 +38,7 @@ export type RepositoryRecord = {
   lastIndexedCommit: string | null;
   embeddingProvider: EmbeddingProvider | null;
   embeddingModel: string | null;
+  isDemo?: boolean;
   status: RepositoryStatus;
   chunkCount: number;
   createdAt: Date;
@@ -50,6 +51,7 @@ export type CreateRepositoryInput = {
   owner: string;
   name: string;
   defaultBranch: string;
+  isDemo?: boolean;
   status?: RepositoryStatus;
 };
 
@@ -78,6 +80,7 @@ export type RepoStore = {
   findRepositoryByGithubId?(
     githubRepoId: number,
   ): Promise<RepositoryRecord | null>;
+  findDemoRepositoryByUser?(userId: string): Promise<RepositoryRecord | null>;
   createRepository(input: CreateRepositoryInput): Promise<RepositoryRecord>;
   deleteRepository(userId: string, repoId: string): Promise<boolean>;
 };
@@ -104,6 +107,7 @@ const repositoryColumns = {
   lastIndexedCommit: repositories.lastIndexedCommit,
   embeddingProvider: repositories.embeddingProvider,
   embeddingModel: repositories.embeddingModel,
+  isDemo: repositories.isDemo,
   status: repositories.status,
   createdAt: repositories.createdAt,
 };
@@ -267,7 +271,11 @@ export function createDrizzleRepoStore(db: Database): RepoStore {
         .select(repositoryColumns)
         .from(repositories)
         .where(
-          and(eq(repositories.owner, owner), eq(repositories.name, name)),
+          and(
+            eq(repositories.owner, owner),
+            eq(repositories.name, name),
+            eq(repositories.isDemo, false),
+          ),
         )
         .limit(1);
 
@@ -280,7 +288,27 @@ export function createDrizzleRepoStore(db: Database): RepoStore {
       const [record] = await db
         .select(repositoryColumns)
         .from(repositories)
-        .where(eq(repositories.githubRepoId, githubRepoId))
+        .where(
+          and(
+            eq(repositories.githubRepoId, githubRepoId),
+            eq(repositories.isDemo, false),
+          ),
+        )
+        .limit(1);
+
+      if (!record) return null;
+      const [withCount] = await attachChunkCounts(db, [record]);
+      return withCount ?? null;
+    },
+
+    async findDemoRepositoryByUser(userId) {
+      const [record] = await db
+        .select(repositoryColumns)
+        .from(repositories)
+        .where(
+          and(eq(repositories.userId, userId), eq(repositories.isDemo, true)),
+        )
+        .orderBy(desc(repositories.createdAt))
         .limit(1);
 
       if (!record) return null;
@@ -298,6 +326,7 @@ export function createDrizzleRepoStore(db: Database): RepoStore {
           owner: input.owner,
           name: input.name,
           defaultBranch: input.defaultBranch,
+          isDemo: input.isDemo ?? false,
           status: input.status ?? "pending",
         })
         .returning(repositoryColumns);

@@ -1,6 +1,8 @@
+import path from "node:path";
 import { providerDefinition } from "@/lib/credentials/providers";
 import type { CredentialRepository } from "@/lib/credentials/repository";
 import { resolveProviderCredential } from "@/lib/credentials/service";
+import { getDemoRepoConfig, getDemoSeedFiles } from "@/lib/demo/seed-repo";
 import type { GitHubAppClient } from "@/lib/github/client";
 import type { RepoStore } from "@/lib/repos/repository";
 import { isValidUuid, RepositoryNotFoundError } from "@/lib/repos/service";
@@ -11,6 +13,7 @@ import {
   type SandboxClient,
   type SandboxInstance,
 } from "./client";
+import { resolveSandboxPath } from "./patch";
 import { formatSandboxOutput, redactSecrets } from "./redact";
 
 export const SANDBOX_REPO_DIR = "/home/user/repo";
@@ -135,6 +138,7 @@ export type PrepareSandboxRepoInput = {
   branch: string;
   workdir?: string;
   githubToken?: string | null;
+  seedFiles?: readonly { path: string; content: string }[];
   installCommand?: string | null;
   testCommand?: string | null;
   knownSecrets?: readonly (string | null | undefined)[];
@@ -414,36 +418,96 @@ export async function prepareSandboxRepository(
     ...(input.knownSecrets ?? []),
     input.githubToken,
   ];
-  const cloneUrl = `https://github.com/${input.owner}/${input.name}.git`;
-
   const cloneStart = now();
-  const cloneCmd = input.githubToken
-    ? `rm -rf ${shellQuote(workdir)} && git -c credential.helper='!f() { echo "username=x-access-token"; echo "password=$GITHUB_TOKEN"; }; f' clone --depth 1 --branch ${shellQuote(branch)} --single-branch ${shellQuote(cloneUrl)} ${shellQuote(workdir)}`
-    : `rm -rf ${shellQuote(workdir)} && git clone --depth 1 --branch ${shellQuote(branch)} --single-branch ${shellQuote(cloneUrl)} ${shellQuote(workdir)}`;
+  let cloneLogs = "";
 
-  const cloneRes = await sandbox.commands.run(cloneCmd, {
-    timeoutMs,
-    envs: {
-      GIT_TERMINAL_PROMPT: "0",
-      ...(input.githubToken ? { GITHUB_TOKEN: input.githubToken } : {}),
-    },
-  });
-  const cloneDurationMs = Math.max(0, now() - cloneStart);
-  const cloneLogs = formatSandboxOutput(cloneRes.stdout, cloneRes.stderr, {
-    knownSecrets,
-  });
+  if (input.seedFiles && input.seedFiles.length > 0) {
+    const parentDirs = new Set<string>([workdir]);
+    for (const file of input.seedFiles) {
+      const absPath = resolveSandboxPath(workdir, file.path);
+      parentDirs.add(path.posix.dirname(absPath));
+    }
 
-  if (cloneRes.exitCode !== 0) {
-    throw new SandboxStageError(
-      "clone",
-      `Failed to shallow-clone ${input.owner}/${input.name} (${branch}) [exit ${cloneRes.exitCode}].`,
-      {
-        exitCode: cloneRes.exitCode,
-        durationMs: cloneDurationMs,
-        logs: cloneLogs,
+    const mkdirCmd = `rm -rf ${shellQuote(workdir)} && mkdir -p ${[...parentDirs].map(shellQuote).join(" ")}`;
+    const mkdirRes = await sandbox.commands.run(mkdirCmd, { timeoutMs });
+    if (mkdirRes.exitCode !== 0) {
+      throw new SandboxStageError(
+        "clone",
+        `Failed to prepare seeded workspace for ${input.owner}/${input.name} [exit ${mkdirRes.exitCode}].`,
+        {
+          exitCode: mkdirRes.exitCode,
+          durationMs: Math.max(0, now() - cloneStart),
+          logs: formatSandboxOutput(mkdirRes.stdout, mkdirRes.stderr, {
+            knownSecrets,
+          }),
+        },
+      );
+    }
+
+    for (const file of input.seedFiles) {
+      const absPath = resolveSandboxPath(workdir, file.path);
+      await sandbox.files.write(absPath, file.content);
+    }
+
+    const gitInitCmd = [
+      "git init",
+      `git checkout -B ${shellQuote(branch)}`,
+      "git config user.name 'PatchPilot Demo'",
+      "git config user.email 'demo@patchpilot.dev'",
+      "git add -A",
+      "git commit -m 'Seed demo repository'",
+    ].join(" && ");
+
+    const gitRes = await sandbox.commands.run(gitInitCmd, {
+      cwd: workdir,
+      timeoutMs,
+    });
+    if (gitRes.exitCode !== 0) {
+      throw new SandboxStageError(
+        "clone",
+        `Failed to initialize seeded git repository for ${input.owner}/${input.name} (${branch}) [exit ${gitRes.exitCode}].`,
+        {
+          exitCode: gitRes.exitCode,
+          durationMs: Math.max(0, now() - cloneStart),
+          logs: formatSandboxOutput(gitRes.stdout, gitRes.stderr, {
+            knownSecrets,
+          }),
+        },
+      );
+    }
+
+    cloneLogs = `Materialized ${input.seedFiles.length} seeded demo files on branch ${branch}.`;
+  } else {
+    const cloneUrl = `https://github.com/${input.owner}/${input.name}.git`;
+    const cloneCmd = input.githubToken
+      ? `rm -rf ${shellQuote(workdir)} && git -c credential.helper='!f() { echo "username=x-access-token"; echo "password=$GITHUB_TOKEN"; }; f' clone --depth 1 --branch ${shellQuote(branch)} --single-branch ${shellQuote(cloneUrl)} ${shellQuote(workdir)}`
+      : `rm -rf ${shellQuote(workdir)} && git clone --depth 1 --branch ${shellQuote(branch)} --single-branch ${shellQuote(cloneUrl)} ${shellQuote(workdir)}`;
+
+    const cloneRes = await sandbox.commands.run(cloneCmd, {
+      timeoutMs,
+      envs: {
+        GIT_TERMINAL_PROMPT: "0",
+        ...(input.githubToken ? { GITHUB_TOKEN: input.githubToken } : {}),
       },
-    );
+    });
+    cloneLogs = formatSandboxOutput(cloneRes.stdout, cloneRes.stderr, {
+      knownSecrets,
+    });
+
+    if (cloneRes.exitCode !== 0) {
+      throw new SandboxStageError(
+        "clone",
+        `Failed to shallow-clone ${input.owner}/${input.name} (${branch}) [exit ${cloneRes.exitCode}].`,
+        {
+          exitCode: cloneRes.exitCode,
+          durationMs: Math.max(0, now() - cloneStart),
+          logs: cloneLogs,
+        },
+      );
+    }
   }
+
+  const cloneDurationMs = Math.max(0, now() - cloneStart);
 
   const clone: SandboxCloneResult = {
     ok: true,
@@ -596,6 +660,7 @@ export async function runSandboxBaseline(
   let name = input.name?.trim() ?? "";
   let branch = input.branch?.trim() ?? "";
   let installationId = input.installationId ?? null;
+  let useDemoSeedFiles = false;
 
   if (input.repoId) {
     if (!isValidUuid(input.repoId)) {
@@ -615,6 +680,8 @@ export async function runSandboxBaseline(
     name = repo.name;
     branch = branch || repo.defaultBranch;
     installationId = installationId ?? repo.installationId;
+    useDemoSeedFiles =
+      Boolean(repo.isDemo) && !getDemoRepoConfig().useRemoteGithubClone;
   }
 
   validateRepoCoordinates(owner, name);
@@ -686,6 +753,7 @@ export async function runSandboxBaseline(
           name,
           branch: validatedBranch,
           githubToken,
+          ...(useDemoSeedFiles ? { seedFiles: getDemoSeedFiles() } : {}),
           installCommand: explicitInstall,
           testCommand: explicitTest,
           knownSecrets,
