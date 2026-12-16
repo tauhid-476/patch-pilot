@@ -1,4 +1,10 @@
 import { NextResponse } from "next/server";
+import { EmbeddingProviderSwitchError } from "@/lib/credentials/preferences-service";
+import {
+  EmbeddingsConfigurationError,
+  EmbeddingsKeyError,
+  EmbeddingsProviderError,
+} from "@/lib/embeddings/client";
 import { GitHubApiError } from "@/lib/github/client";
 import { GitHubAppNotConfiguredError } from "@/lib/github/config";
 import {
@@ -65,8 +71,20 @@ export function mapRepoErrorResponse(error: unknown, fallbackMessage: string) {
   if (error instanceof RepositoryNotFoundError) {
     return jsonError(error.message, 404);
   }
-  if (error instanceof RepositoryConflictError) {
+  if (
+    error instanceof RepositoryConflictError ||
+    error instanceof EmbeddingProviderSwitchError
+  ) {
     return jsonError(error.message, 409);
+  }
+  if (
+    error instanceof EmbeddingsConfigurationError ||
+    error instanceof EmbeddingsKeyError
+  ) {
+    return jsonError(error.message, 422);
+  }
+  if (error instanceof EmbeddingsProviderError) {
+    return jsonError(error.message, error.status);
   }
   if (error instanceof GitHubApiError) {
     return jsonError(error.message, error.status);

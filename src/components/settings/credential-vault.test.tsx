@@ -18,6 +18,8 @@ describe("CredentialVault", () => {
         initialPreferences={{
           llmProvider: "openai",
           llmModel: "gpt-4.1",
+          embeddingProvider: "openai",
+          embeddingModel: "text-embedding-3-small",
           updatedAt: "2026-04-01T12:00:00.000Z",
         }}
         vaultConfigured={true}
@@ -30,6 +32,7 @@ describe("CredentialVault", () => {
     expect(html).toContain("1/3 ready");
     expect(html).toContain("OpenAI · gpt-4.1");
     expect(html).toContain("OpenAI · text-embedding-3-small · 1536d");
+    expect(html).toContain("gemini-embedding-001");
     expect(html).toContain("Reuse OpenAI key");
     expect(html).toContain("••••••••1234");
     expect(html).toContain('data-slot="select-trigger"');
@@ -39,6 +42,41 @@ describe("CredentialVault", () => {
     expect(html).toContain("viewBox=\"0 0 296 298\"");
   });
 
+  it("renders Google embedding readiness and lock warning when repos use another provider", () => {
+    const html = renderToStaticMarkup(
+      <CredentialVault
+        initialCredentials={[
+          {
+            provider: "google",
+            status: "valid",
+            maskedKey: "••••••••9876",
+            lastValidatedAt: "2026-04-01T12:00:00.000Z",
+            updatedAt: "2026-04-01T12:00:00.000Z",
+          },
+        ]}
+        initialPreferences={{
+          llmProvider: "google",
+          llmModel: "gemini-3.6-flash",
+          embeddingProvider: "google",
+          embeddingModel: "gemini-embedding-001",
+          updatedAt: null,
+        }}
+        initialLockedRepos={[
+          {
+            id: "repo-1",
+            fullName: "octocat/patch-pilot",
+            embeddingProvider: "google",
+            embeddingModel: "gemini-embedding-001",
+          },
+        ]}
+        vaultConfigured={true}
+      />,
+    );
+
+    expect(html).toContain("Google AI · gemini-embedding-001 · 1536d");
+    expect(html).toContain("2/3 ready");
+  });
+
   it("renders vault-not-configured alert when master key is missing", () => {
     const html = renderToStaticMarkup(
       <CredentialVault
@@ -46,6 +84,8 @@ describe("CredentialVault", () => {
         initialPreferences={{
           llmProvider: "anthropic",
           llmModel: "claude-sonnet-4-6",
+          embeddingProvider: "openai",
+          embeddingModel: "text-embedding-3-small",
           updatedAt: null,
         }}
         vaultConfigured={false}

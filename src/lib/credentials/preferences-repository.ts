@@ -1,17 +1,21 @@
 import { eq } from "drizzle-orm";
 import { getDb, type Database } from "@/db";
 import { userAiPreferences } from "@/db/schema";
-import type { LlmProvider } from "./types";
+import type { EmbeddingProvider, LlmProvider } from "./types";
 
 export type AiPreferencesRecord = {
   llmProvider: LlmProvider;
   llmModel: string;
+  embeddingProvider: EmbeddingProvider;
+  embeddingModel: string;
   updatedAt: Date;
 };
 
 export type UpsertAiPreferencesInput = {
   llmProvider: LlmProvider;
   llmModel: string;
+  embeddingProvider: EmbeddingProvider;
+  embeddingModel: string;
 };
 
 export type AiPreferencesRepository = {
@@ -25,6 +29,8 @@ export type AiPreferencesRepository = {
 const recordColumns = {
   llmProvider: userAiPreferences.llmProvider,
   llmModel: userAiPreferences.llmModel,
+  embeddingProvider: userAiPreferences.embeddingProvider,
+  embeddingModel: userAiPreferences.embeddingModel,
   updatedAt: userAiPreferences.updatedAt,
 };
 
@@ -50,6 +56,8 @@ export function createDrizzleAiPreferencesRepository(
           userId,
           llmProvider: input.llmProvider,
           llmModel: input.llmModel,
+          embeddingProvider: input.embeddingProvider,
+          embeddingModel: input.embeddingModel,
           updatedAt: now,
         })
         .onConflictDoUpdate({
@@ -57,6 +65,8 @@ export function createDrizzleAiPreferencesRepository(
           set: {
             llmProvider: input.llmProvider,
             llmModel: input.llmModel,
+            embeddingProvider: input.embeddingProvider,
+            embeddingModel: input.embeddingModel,
             updatedAt: now,
           },
         })

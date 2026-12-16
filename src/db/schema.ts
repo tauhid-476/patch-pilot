@@ -15,6 +15,7 @@ import {
 import type {
   CredentialProvider,
   CredentialStatus,
+  EmbeddingProvider,
   LlmProvider,
 } from "../lib/credentials/types";
 
@@ -195,6 +196,13 @@ export const userAiPreferences = pgTable("user_ai_preferences", {
     .notNull()
     .default("openai"),
   llmModel: text("llm_model").notNull().default("gpt-4.1"),
+  embeddingProvider: text("embedding_provider")
+    .$type<EmbeddingProvider>()
+    .notNull()
+    .default("openai"),
+  embeddingModel: text("embedding_model")
+    .notNull()
+    .default("text-embedding-3-small"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -215,6 +223,8 @@ export const repositories = pgTable(
     name: text("name").notNull(),
     defaultBranch: text("default_branch").notNull().default("main"),
     lastIndexedCommit: text("last_indexed_commit"),
+    embeddingProvider: text("embedding_provider").$type<EmbeddingProvider>(),
+    embeddingModel: text("embedding_model"),
     status: text("status")
       .$type<RepositoryStatus>()
       .notNull()
@@ -281,6 +291,11 @@ export const codeChunks = pgTable(
   (table) => [
     index("code_chunks_repo_id_idx").on(table.repoId),
     index("code_chunks_repo_file_path_idx").on(table.repoId, table.filePath),
+    index("code_chunks_embedding_hnsw_idx").using(
+      "hnsw",
+      table.embedding.op("vector_cosine_ops"),
+    ),
+    index("code_chunks_fts_gin_idx").using("gin", table.fts),
   ],
 );
 

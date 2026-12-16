@@ -4,6 +4,9 @@ import {
   ReposManager,
   type InstallBanner,
 } from "@/components/repos/repos-manager";
+import { getAiPreferencesRepository } from "@/lib/credentials/preferences-repository";
+import { getAiPreferences } from "@/lib/credentials/preferences-service";
+import type { EmbeddingProvider } from "@/lib/credentials/providers";
 import { GitHubApiError, getGitHubAppClient } from "@/lib/github/client";
 import { isGitHubAppConfigured } from "@/lib/github/config";
 import {
@@ -121,6 +124,7 @@ export default async function ReposPage({
   let installBanner = buildInstallBanner(installStatus, installError);
   let repositories: PublicRepository[] = [];
   let installations: PublicInstallation[] = [];
+  let activeWorkspaceEmbeddingProvider: EmbeddingProvider = "openai";
   let loadError: string | null = null;
 
   const store = getRepoStore();
@@ -166,12 +170,14 @@ export default async function ReposPage({
   }
 
   try {
-    const [repoList, installationResult] = await Promise.all([
+    const [repoList, installationResult, preferences] = await Promise.all([
       listConnectedRepositories(store, session.user.id),
       listUserInstallations(store, session.user.id),
+      getAiPreferences(getAiPreferencesRepository(), session.user.id),
     ]);
     repositories = repoList;
     installations = installationResult.installations;
+    activeWorkspaceEmbeddingProvider = preferences.embeddingProvider;
   } catch {
     logGitHubEvent("repos.page_load_failed");
     loadError =
@@ -241,6 +247,7 @@ export default async function ReposPage({
       initialAccessibleRepos={initialAccessibleRepos}
       initialAccessibleError={initialAccessibleError}
       initialChunks={initialChunks}
+      activeWorkspaceEmbeddingProvider={activeWorkspaceEmbeddingProvider}
       githubAppConfigured={githubAppConfigured}
       loadError={loadError}
       installBanner={installBanner}

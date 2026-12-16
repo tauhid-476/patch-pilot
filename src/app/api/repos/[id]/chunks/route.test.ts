@@ -47,6 +47,8 @@ describe("GET /api/repos/[id]/chunks", () => {
         fullName: "octocat/patch-pilot",
         defaultBranch: "main",
         lastIndexedCommit: "abc1234",
+        embeddingProvider: "openai",
+        embeddingModel: "text-embedding-3-small",
         status: "indexed",
         chunkCount: 2,
         createdAt: "2026-04-01T12:00:00.000Z",

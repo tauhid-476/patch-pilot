@@ -28,17 +28,28 @@ import {
 } from "@/components/ui/select";
 import type { PublicAiPreferences } from "@/lib/credentials/preferences-service";
 import {
-  EMBEDDING_MODEL_SPEC,
+  EMBEDDING_MODELS_BY_PROVIDER,
+  EMBEDDING_PROVIDERS,
   LLM_PROVIDERS,
   PROVIDER_CATALOG,
+  credentialSlotForEmbeddingProvider,
   getDefaultModelForProvider,
+  getEmbeddingSpec,
   getModelsForProvider,
   type CredentialProvider,
   type CredentialStatus,
+  type EmbeddingProvider,
   type LlmProvider,
 } from "@/lib/credentials/providers";
 import type { PublicCredential } from "@/lib/credentials/service";
 import { cn } from "@/lib/utils";
+
+export type LockedEmbeddingRepo = {
+  id: string;
+  fullName: string;
+  embeddingProvider: EmbeddingProvider;
+  embeddingModel: string | null;
+};
 
 type CredentialMap = Partial<Record<CredentialProvider, PublicCredential>>;
 
@@ -620,38 +631,121 @@ function LlmCapabilityCard({
   );
 }
 
-function SingleCredentialCard({
-  indexLabel,
-  title,
-  icon: Icon,
-  provider,
-  credential,
+function EmbeddingsCapabilityCard({
+  credentials,
+  preferences,
+  lockedRepos,
   vaultConfigured,
-  metadataBadge,
-  canReuseOpenAi = false,
   onSaved,
   onRemoved,
+  onPreferencesSaved,
+  onRepoReindexed,
 }: {
-  indexLabel: string;
-  title: string;
-  icon: LucideIcon;
-  provider: CredentialProvider;
-  credential?: PublicCredential;
+  credentials: CredentialMap;
+  preferences: PublicAiPreferences;
+  lockedRepos: LockedEmbeddingRepo[];
   vaultConfigured: boolean;
-  metadataBadge?: string;
-  canReuseOpenAi?: boolean;
   onSaved: (credential: PublicCredential) => void;
   onRemoved: (provider: CredentialProvider) => void;
+  onPreferencesSaved: (preferences: PublicAiPreferences) => void;
+  onRepoReindexed: (repoId: string, provider: EmbeddingProvider, model: string) => void;
 }) {
-  const definition = PROVIDER_CATALOG[provider];
+  const [selectedProvider, setSelectedProvider] = useState<EmbeddingProvider>(
+    preferences.embeddingProvider,
+  );
   const [apiKey, setApiKey] = useState("");
   const [busy, setBusy] = useState<
-    "saving" | "testing" | "removing" | "reusing" | null
+    "saving" | "testing" | "removing" | "reusing" | "preferences" | "reindexing" | null
   >(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const inputId = `credential-${provider}`;
 
-  async function handleSave(event: React.FormEvent<HTMLFormElement>) {
+  const spec = getEmbeddingSpec(selectedProvider);
+  const activeSpec = getEmbeddingSpec(preferences.embeddingProvider);
+  const slot = credentialSlotForEmbeddingProvider(selectedProvider);
+  const slotDefinition = PROVIDER_CATALOG[slot];
+  const credential = credentials[slot];
+  const isActiveProvider = preferences.embeddingProvider === selectedProvider;
+  const conflictingRepos = lockedRepos.filter(
+    (repo) => repo.embeddingProvider !== selectedProvider,
+  );
+  const canReuseOpenAi =
+    selectedProvider === "openai" &&
+    Boolean(credentials.openai) &&
+    !credentials.embeddings;
+
+  async function persistEmbeddingPreference(nextProvider: EmbeddingProvider) {
+    setBusy("preferences");
+    setFeedback(null);
+    try {
+      const data = await sendJson<{ preferences: PublicAiPreferences }>(
+        "/api/settings/preferences",
+        {
+          method: "PUT",
+          body: JSON.stringify({ embeddingProvider: nextProvider }),
+        },
+      );
+      onPreferencesSaved(data.preferences);
+      const nextSpec = getEmbeddingSpec(nextProvider);
+      setFeedback({
+        kind: "success",
+        message: `Active embeddings provider set to ${nextSpec.providerLabel} (${nextSpec.model}).`,
+      });
+    } catch (error) {
+      setFeedback({
+        kind: "error",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Could not save embeddings preference.",
+      });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleReindexAndSwitch() {
+    if (busy || conflictingRepos.length === 0) return;
+    setBusy("reindexing");
+    setFeedback(null);
+
+    try {
+      for (const repo of conflictingRepos) {
+        await sendJson(`/api/repos/${repo.id}/index`, {
+          method: "POST",
+          body: JSON.stringify({
+            force: true,
+            embeddingProvider: selectedProvider,
+          }),
+        });
+        onRepoReindexed(repo.id, selectedProvider, spec.model);
+      }
+
+      const data = await sendJson<{ preferences: PublicAiPreferences }>(
+        "/api/settings/preferences",
+        {
+          method: "PUT",
+          body: JSON.stringify({ embeddingProvider: selectedProvider }),
+        },
+      );
+      onPreferencesSaved(data.preferences);
+      setFeedback({
+        kind: "success",
+        message: `Re-indexed ${conflictingRepos.length} ${conflictingRepos.length === 1 ? "repository" : "repositories"} and switched embeddings to ${spec.providerLabel} (${spec.model}).`,
+      });
+    } catch (error) {
+      setFeedback({
+        kind: "error",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Could not re-index repositories to switch embedding providers.",
+      });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleSaveKey(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
 
@@ -662,7 +756,7 @@ function SingleCredentialCard({
         "/api/settings/credentials",
         {
           method: "POST",
-          body: JSON.stringify({ provider, apiKey }),
+          body: JSON.stringify({ provider: slot, apiKey }),
         },
       );
       setApiKey("");
@@ -707,6 +801,371 @@ function SingleCredentialCard({
           error instanceof Error
             ? error.message
             : "Could not reuse OpenAI key for embeddings.",
+      });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleTestKey() {
+    if (busy) return;
+    setBusy("testing");
+    setFeedback(null);
+    try {
+      const data = await sendJson<{
+        valid: boolean;
+        message: string;
+        credential: PublicCredential;
+      }>(`/api/settings/credentials/${slot}/test`, { method: "POST" });
+      onSaved(data.credential);
+      setFeedback({
+        kind: data.valid ? "success" : "error",
+        message: data.message,
+      });
+    } catch (error) {
+      setFeedback({
+        kind: "error",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Could not test this credential.",
+      });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleRemoveKey() {
+    if (busy) return;
+    setBusy("removing");
+    setFeedback(null);
+    try {
+      await sendJson<{ removed: boolean }>(
+        `/api/settings/credentials/${slot}`,
+        { method: "DELETE" },
+      );
+      onRemoved(slot);
+      setApiKey("");
+    } catch (error) {
+      setFeedback({
+        kind: "error",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Could not remove this credential.",
+      });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <article className="rounded-lg border border-paper/10 bg-ink-900">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-paper/10 p-5">
+        <div className="flex items-start gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center border border-paper/10 bg-ink-850 text-signal-400">
+            <Database className="size-4" />
+          </span>
+          <div>
+            <p className="mono-label text-[10px] text-signal-400">
+              [ 02 · Codebase Retrieval ]
+            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-medium text-paper-50">Embeddings</h3>
+              <Badge
+                variant="outline"
+                className="h-5 rounded-sm border-paper/15 bg-ink-950 px-2 font-mono text-[9.5px] uppercase tracking-[0.1em] text-ink-300"
+              >
+                {activeSpec.providerLabel} · {activeSpec.model} ·{" "}
+                {activeSpec.dimensions}d
+              </Badge>
+            </div>
+            <p className="mt-1 max-w-lg text-xs leading-relaxed text-ink-400">
+              Generates 1536-dim vectors stored in pgvector for hybrid RRF
+              search. Locked per indexed repository so vector spaces never mix.
+            </p>
+          </div>
+        </div>
+        <StatusChip status={credential?.status} />
+      </div>
+
+      <div className="space-y-4 p-5">
+        <div className="space-y-2">
+          <Label className="mono-label text-[11px] tracking-[0.14em] text-ink-400">
+            Embeddings provider
+          </Label>
+          <div
+            role="tablist"
+            aria-label="Select embeddings provider"
+            className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+          >
+            {EMBEDDING_PROVIDERS.map((providerId) => {
+              const entry = EMBEDDING_MODELS_BY_PROVIDER[providerId];
+              const entrySlot = credentialSlotForEmbeddingProvider(providerId);
+              const stored = credentials[entrySlot];
+              const dotClass = statusStyles[stored?.status ?? "missing"].dot;
+              const selected = selectedProvider === providerId;
+              const active = preferences.embeddingProvider === providerId;
+
+              return (
+                <button
+                  key={providerId}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => {
+                    setSelectedProvider(providerId);
+                    setApiKey("");
+                    setFeedback(null);
+                  }}
+                  className={cn(
+                    "flex items-center justify-between gap-2 border px-3 py-2.5 text-left transition-colors",
+                    selected
+                      ? "border-signal-400/50 bg-ink-800 text-paper-50"
+                      : "border-paper/10 bg-ink-950 text-ink-300 hover:border-paper/20 hover:text-paper-50",
+                  )}
+                >
+                  <span className="flex min-w-0 items-center gap-2 text-xs font-medium">
+                    <ProviderIcon
+                      provider={providerId}
+                      className="size-3.5 shrink-0"
+                    />
+                    <span className="min-w-0">
+                      <span className="block truncate">
+                        {entry.providerLabel}
+                      </span>
+                      <span className="block truncate font-mono text-[10px] font-normal text-ink-400">
+                        {entry.model}
+                      </span>
+                    </span>
+                    <span
+                      className={cn("size-1.5 shrink-0 rounded-full", dotClass)}
+                      aria-hidden="true"
+                    />
+                  </span>
+                  {active ? (
+                    <Badge
+                      variant="outline"
+                      className="h-5 rounded-sm border-signal-400/40 bg-signal-400/10 px-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-signal-400"
+                    >
+                      Active
+                    </Badge>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-3 border border-paper/10 bg-ink-950 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-mono text-xs text-paper-50">{spec.model}</p>
+            <p className="mt-0.5 font-mono text-[11px] text-ink-400">
+              {spec.note}
+            </p>
+          </div>
+
+          <div className="shrink-0">
+            {isActiveProvider ? (
+              <span className="inline-flex h-8 items-center gap-1.5 border border-signal-400/35 bg-signal-400/10 px-3 font-mono text-[10px] uppercase tracking-[0.12em] text-signal-400">
+                <CheckCircle2 className="size-3.5" />
+                Active for retrieval
+              </span>
+            ) : conflictingRepos.length === 0 ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy !== null}
+                onClick={() => void persistEmbeddingPreference(selectedProvider)}
+              >
+                {busy === "preferences" ? (
+                  <LoaderCircle className="size-3.5 animate-spin" />
+                ) : null}
+                Use {spec.providerLabel}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+
+        {!isActiveProvider && conflictingRepos.length > 0 ? (
+          <div className="space-y-3 border border-amber/35 bg-amber/10 p-3.5 text-xs">
+            <div className="flex items-start gap-2 text-amber">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              <div className="space-y-1">
+                <p className="font-mono text-[11px] uppercase tracking-[0.12em]">
+                  Re-index required before switching
+                </p>
+                <p className="leading-relaxed text-ink-200">
+                  {conflictingRepos.map((repo) => repo.fullName).join(", ")}{" "}
+                  {conflictingRepos.length === 1 ? "is" : "are"} indexed in
+                  another vector space. Explicit full re-indexing prevents mixed
+                  vectors in <code className="font-mono">code_chunks</code>.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pl-6">
+              <Button
+                type="button"
+                size="xs"
+                disabled={busy !== null || !credential}
+                onClick={() => void handleReindexAndSwitch()}
+              >
+                {busy === "reindexing" ? (
+                  <LoaderCircle className="size-3 animate-spin" />
+                ) : null}
+                Re-index &amp; switch to {spec.providerLabel}
+              </Button>
+              {!credential ? (
+                <span className="font-mono text-[11px] text-amber">
+                  Store a {slotDefinition.label} key below first.
+                </span>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {selectedProvider === "google" ? (
+          <p className="font-mono text-[11px] text-ink-400">
+            Uses your Google AI Studio key (shared with the Google AI slot in
+            Card 01).
+          </p>
+        ) : null}
+
+        {credential ? (
+          <StoredKeyRow
+            label={slotDefinition.label}
+            credential={credential}
+            vaultConfigured={vaultConfigured}
+            busy={busy}
+            onTest={handleTestKey}
+            onRemove={handleRemoveKey}
+          />
+        ) : null}
+
+        {canReuseOpenAi ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border border-paper/10 bg-ink-950 px-3.5 py-2.5">
+            <p className="text-xs text-ink-300">
+              You already have an OpenAI key stored above. Reuse it for{" "}
+              <span className="font-mono text-paper-50">{spec.model}</span>?
+            </p>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={busy !== null || !vaultConfigured}
+              onClick={handleReuseOpenAi}
+            >
+              {busy === "reusing" ? (
+                <LoaderCircle className="animate-spin" />
+              ) : (
+                <Copy />
+              )}
+              Reuse OpenAI key
+            </Button>
+          </div>
+        ) : null}
+
+        <form onSubmit={handleSaveKey} className="space-y-2">
+          <Label
+            htmlFor={`credential-embed-${selectedProvider}`}
+            className="mono-label text-[11px] tracking-[0.14em] text-ink-400"
+          >
+            {selectedProvider === "google"
+              ? "Google AI Studio key"
+              : slotDefinition.keyLabel}
+          </Label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              id={`credential-embed-${selectedProvider}`}
+              name="apiKey"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={slotDefinition.placeholder}
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+              disabled={busy !== null || !vaultConfigured}
+              className="h-10 rounded-md border-paper/15 bg-ink-950 px-3 font-mono text-xs text-paper-50 placeholder:text-ink-500 focus-visible:border-signal-400/60 focus-visible:ring-2 focus-visible:ring-signal-400/60"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              className="h-10 shrink-0 rounded-none bg-signal-400 px-5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-950 hover:bg-signal-500"
+              disabled={busy !== null || !vaultConfigured || !apiKey.trim()}
+            >
+              {busy === "saving" ? (
+                <LoaderCircle className="animate-spin" />
+              ) : null}
+              {credential ? "Replace key" : "Store key"}
+            </Button>
+          </div>
+        </form>
+
+        <FeedbackLine feedback={feedback} />
+      </div>
+    </article>
+  );
+}
+
+function SingleCredentialCard({
+  indexLabel,
+  title,
+  icon: Icon,
+  provider,
+  credential,
+  vaultConfigured,
+  metadataBadge,
+  onSaved,
+  onRemoved,
+}: {
+  indexLabel: string;
+  title: string;
+  icon: LucideIcon;
+  provider: CredentialProvider;
+  credential?: PublicCredential;
+  vaultConfigured: boolean;
+  metadataBadge?: string;
+  onSaved: (credential: PublicCredential) => void;
+  onRemoved: (provider: CredentialProvider) => void;
+}) {
+  const definition = PROVIDER_CATALOG[provider];
+  const [apiKey, setApiKey] = useState("");
+  const [busy, setBusy] = useState<
+    "saving" | "testing" | "removing" | null
+  >(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const inputId = `credential-${provider}`;
+
+  async function handleSave(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+
+    setBusy("saving");
+    setFeedback(null);
+    try {
+      const data = await sendJson<{ credential: PublicCredential }>(
+        "/api/settings/credentials",
+        {
+          method: "POST",
+          body: JSON.stringify({ provider, apiKey }),
+        },
+      );
+      setApiKey("");
+      onSaved(data.credential);
+      setFeedback({
+        kind: "info",
+        message:
+          "Key encrypted and stored. Run Test connection to confirm it works.",
+      });
+    } catch (error) {
+      setFeedback({
+        kind: "error",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Could not save this credential.",
       });
     } finally {
       setBusy(null);
@@ -809,32 +1268,6 @@ function SingleCredentialCard({
           />
         ) : null}
 
-        {canReuseOpenAi && !credential ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 border border-paper/10 bg-ink-950 px-3.5 py-2.5">
-            <p className="text-xs text-ink-300">
-              You already have an OpenAI key stored above. Reuse it for{" "}
-              <span className="font-mono text-paper-50">
-                {EMBEDDING_MODEL_SPEC.model}
-              </span>
-              ?
-            </p>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={busy !== null || !vaultConfigured}
-              onClick={handleReuseOpenAi}
-            >
-              {busy === "reusing" ? (
-                <LoaderCircle className="animate-spin" />
-              ) : (
-                <Copy />
-              )}
-              Reuse OpenAI key
-            </Button>
-          </div>
-        ) : null}
-
         <form onSubmit={handleSave} className="space-y-2">
           <Label
             htmlFor={inputId}
@@ -878,10 +1311,12 @@ function SingleCredentialCard({
 export function CredentialVault({
   initialCredentials,
   initialPreferences,
+  initialLockedRepos = [],
   vaultConfigured,
 }: {
   initialCredentials: PublicCredential[];
   initialPreferences: PublicAiPreferences;
+  initialLockedRepos?: LockedEmbeddingRepo[];
   vaultConfigured: boolean;
 }) {
   const [credentials, setCredentials] = useState<CredentialMap>(() =>
@@ -891,6 +1326,8 @@ export function CredentialVault({
   );
   const [preferences, setPreferences] =
     useState<PublicAiPreferences>(initialPreferences);
+  const [lockedRepos, setLockedRepos] =
+    useState<LockedEmbeddingRepo[]>(initialLockedRepos);
 
   function handleSaved(credential: PublicCredential) {
     setCredentials((current) => ({
@@ -907,9 +1344,26 @@ export function CredentialVault({
     });
   }
 
+  function handleRepoReindexed(
+    repoId: string,
+    provider: EmbeddingProvider,
+    model: string,
+  ) {
+    setLockedRepos((current) =>
+      current.map((repo) =>
+        repo.id === repoId
+          ? { ...repo, embeddingProvider: provider, embeddingModel: model }
+          : repo,
+      ),
+    );
+  }
+
+  const activeEmbeddingSlot = credentialSlotForEmbeddingProvider(
+    preferences.embeddingProvider,
+  );
   const readySlots = [
     Boolean(credentials[preferences.llmProvider]),
-    Boolean(credentials.embeddings),
+    Boolean(credentials[activeEmbeddingSlot]),
     Boolean(credentials.e2b),
   ].filter(Boolean).length;
 
@@ -973,17 +1427,15 @@ export function CredentialVault({
           onPreferencesSaved={setPreferences}
         />
 
-        <SingleCredentialCard
-          indexLabel="[ 02 · Codebase Retrieval ]"
-          title="Embeddings"
-          icon={Database}
-          provider="embeddings"
-          credential={credentials.embeddings}
+        <EmbeddingsCapabilityCard
+          credentials={credentials}
+          preferences={preferences}
+          lockedRepos={lockedRepos}
           vaultConfigured={vaultConfigured}
-          metadataBadge={`${EMBEDDING_MODEL_SPEC.provider} · ${EMBEDDING_MODEL_SPEC.model} · ${EMBEDDING_MODEL_SPEC.dimensions}d`}
-          canReuseOpenAi={Boolean(credentials.openai)}
           onSaved={handleSaved}
           onRemoved={handleRemoved}
+          onPreferencesSaved={setPreferences}
+          onRepoReindexed={handleRepoReindexed}
         />
 
         <SingleCredentialCard

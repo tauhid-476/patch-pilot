@@ -1,4 +1,5 @@
 import { and, count, desc, eq, inArray } from "drizzle-orm";
+import type { EmbeddingProvider } from "@/lib/credentials/types";
 import { getDb, type Database } from "@/db";
 import {
   account,
@@ -35,6 +36,8 @@ export type RepositoryRecord = {
   name: string;
   defaultBranch: string;
   lastIndexedCommit: string | null;
+  embeddingProvider: EmbeddingProvider | null;
+  embeddingModel: string | null;
   status: RepositoryStatus;
   chunkCount: number;
   createdAt: Date;
@@ -96,6 +99,8 @@ const repositoryColumns = {
   name: repositories.name,
   defaultBranch: repositories.defaultBranch,
   lastIndexedCommit: repositories.lastIndexedCommit,
+  embeddingProvider: repositories.embeddingProvider,
+  embeddingModel: repositories.embeddingModel,
   status: repositories.status,
   createdAt: repositories.createdAt,
 };

@@ -1,4 +1,5 @@
 import type { RepositoryStatus } from "@/db/schema";
+import type { EmbeddingProvider } from "@/lib/credentials/types";
 import {
   GitHubApiError,
   type GitHubAccessibleRepo,
@@ -30,6 +31,8 @@ export type PublicRepository = {
   fullName: string;
   defaultBranch: string;
   lastIndexedCommit: string | null;
+  embeddingProvider: EmbeddingProvider | null;
+  embeddingModel: string | null;
   status: RepositoryStatus;
   chunkCount: number;
   createdAt: string;
@@ -113,6 +116,8 @@ export function toPublicRepository(record: RepositoryRecord): PublicRepository {
     fullName: `${record.owner}/${record.name}`,
     defaultBranch: record.defaultBranch,
     lastIndexedCommit: record.lastIndexedCommit,
+    embeddingProvider: record.embeddingProvider ?? null,
+    embeddingModel: record.embeddingModel ?? null,
     status: record.status,
     chunkCount: record.chunkCount ?? 0,
     createdAt: record.createdAt.toISOString(),

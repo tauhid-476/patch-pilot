@@ -112,6 +112,8 @@ function createInMemoryStore(options?: {
         name: input.name,
         defaultBranch: input.defaultBranch,
         lastIndexedCommit: null,
+        embeddingProvider: null,
+        embeddingModel: null,
         status: input.status ?? "pending",
         chunkCount: 0,
         createdAt: new Date("2026-04-01T12:05:00.000Z"),

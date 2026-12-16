@@ -1,22 +1,44 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { EmbeddingsConfigurationError } from "@/lib/embeddings/client";
 import {
   RepositoryNotFoundError,
   RepositoryValidationError,
 } from "@/lib/repos/service";
 
-const { getServerSession, getGitHubAppClient, getRepoStore, getChunkStore, indexRepository } =
-  vi.hoisted(() => ({
-    getServerSession: vi.fn(),
-    getGitHubAppClient: vi.fn(),
-    getRepoStore: vi.fn(),
-    getChunkStore: vi.fn(),
-    indexRepository: vi.fn(),
-  }));
+const {
+  getServerSession,
+  getGitHubAppClient,
+  getRepoStore,
+  getChunkStore,
+  getCredentialRepository,
+  getAiPreferencesRepository,
+  getEmbeddingsClient,
+  indexRepository,
+} = vi.hoisted(() => ({
+  getServerSession: vi.fn(),
+  getGitHubAppClient: vi.fn(),
+  getRepoStore: vi.fn(),
+  getChunkStore: vi.fn(),
+  getCredentialRepository: vi.fn(),
+  getAiPreferencesRepository: vi.fn(),
+  getEmbeddingsClient: vi.fn(),
+  indexRepository: vi.fn(),
+}));
 
 vi.mock("@/lib/session", () => ({ getServerSession }));
 vi.mock("@/lib/github/client", () => ({ getGitHubAppClient }));
 vi.mock("@/lib/repos/repository", () => ({ getRepoStore }));
 vi.mock("@/lib/indexing/repository", () => ({ getChunkStore }));
+vi.mock("@/lib/credentials/repository", () => ({ getCredentialRepository }));
+vi.mock("@/lib/credentials/preferences-repository", () => ({
+  getAiPreferencesRepository,
+}));
+vi.mock("@/lib/embeddings/client", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/embeddings/client")>(
+    "@/lib/embeddings/client",
+  );
+  return { ...actual, getEmbeddingsClient };
+});
 vi.mock("@/lib/indexing/service", () => ({ indexRepository }));
 
 import { POST } from "./route";
@@ -50,6 +72,9 @@ describe("POST /api/repos/[id]/index", () => {
     getGitHubAppClient.mockReset();
     getRepoStore.mockReset();
     getChunkStore.mockReset();
+    getCredentialRepository.mockReset();
+    getAiPreferencesRepository.mockReset();
+    getEmbeddingsClient.mockReset();
     indexRepository.mockReset();
   });
 
@@ -79,6 +104,8 @@ describe("POST /api/repos/[id]/index", () => {
         fullName: "octocat/patch-pilot",
         defaultBranch: "main",
         lastIndexedCommit: "abc1234",
+        embeddingProvider: "openai",
+        embeddingModel: "text-embedding-3-small",
         status: "indexed",
         chunkCount: 14,
         createdAt: "2026-04-01T12:00:00.000Z",
@@ -92,24 +119,29 @@ describe("POST /api/repos/[id]/index", () => {
         totalChunks: 14,
         commitSha: "abc1234",
         truncated: false,
+        embeddingProvider: "openai",
+        embeddingModel: "text-embedding-3-small",
       },
     });
 
-    const response = await POST(postRequest({ force: true }), {
-      params: Promise.resolve({ id: VALID_ID }),
-    });
+    const response = await POST(
+      postRequest({ force: true, embeddingProvider: "openai" }),
+      { params: Promise.resolve({ id: VALID_ID }) },
+    );
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(indexRepository).toHaveBeenCalledWith(
-      expect.any(Object),
-      { userId: "user_1", repoId: VALID_ID, force: true },
-    );
+    expect(indexRepository).toHaveBeenCalledWith(expect.any(Object), {
+      userId: "user_1",
+      repoId: VALID_ID,
+      force: true,
+      embeddingProvider: "openai",
+    });
     expect(body.repository.status).toBe("indexed");
     expect(body.summary.totalChunks).toBe(14);
   });
 
-  it("maps validation and not-found errors", async () => {
+  it("maps validation, missing embeddings key, and not-found errors", async () => {
     indexRepository.mockRejectedValueOnce(
       new RepositoryValidationError("Invalid repository id."),
     );
@@ -117,6 +149,17 @@ describe("POST /api/repos/[id]/index", () => {
       params: Promise.resolve({ id: "bad-id" }),
     });
     expect(badId.status).toBe(400);
+
+    indexRepository.mockRejectedValueOnce(
+      new EmbeddingsConfigurationError("Missing OpenAI Embeddings key."),
+    );
+    const missingKey = await POST(postRequest(), {
+      params: Promise.resolve({ id: VALID_ID }),
+    });
+    expect(missingKey.status).toBe(422);
+    expect(await missingKey.json()).toEqual({
+      error: "Missing OpenAI Embeddings key.",
+    });
 
     indexRepository.mockRejectedValueOnce(
       new RepositoryNotFoundError("Repository not found."),

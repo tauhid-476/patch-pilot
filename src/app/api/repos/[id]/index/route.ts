@@ -1,3 +1,6 @@
+import { getAiPreferencesRepository } from "@/lib/credentials/preferences-repository";
+import { getCredentialRepository } from "@/lib/credentials/repository";
+import { getEmbeddingsClient } from "@/lib/embeddings/client";
 import { getGitHubAppClient } from "@/lib/github/client";
 import { isGitHubAppConfigured } from "@/lib/github/config";
 import { logGitHubEvent } from "@/lib/github/log";
@@ -30,6 +33,7 @@ export async function POST(request: Request, context: RouteContext) {
   const { id } = await context.params;
   const body = await readJsonObject(request);
   const force = body?.force === true;
+  const embeddingProvider = body?.embeddingProvider;
 
   try {
     const result = await indexRepository(
@@ -37,8 +41,16 @@ export async function POST(request: Request, context: RouteContext) {
         repoStore: getRepoStore(),
         chunkStore: getChunkStore(),
         githubClient: getGitHubAppClient(),
+        credRepo: getCredentialRepository(),
+        prefRepo: getAiPreferencesRepository(),
+        embeddingsClient: getEmbeddingsClient(),
       },
-      { userId, repoId: id, force },
+      {
+        userId,
+        repoId: id,
+        force,
+        ...(embeddingProvider !== undefined ? { embeddingProvider } : {}),
+      },
     );
 
     return jsonOk(result);

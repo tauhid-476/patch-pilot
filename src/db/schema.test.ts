@@ -43,6 +43,8 @@ describe("database schema", () => {
         "name",
         "default_branch",
         "last_indexed_commit",
+        "embedding_provider",
+        "embedding_model",
         "status",
         "created_at",
       ]),
@@ -75,14 +77,29 @@ describe("database schema", () => {
     expect(uniqueIndex?.config.unique).toBe(true);
   });
 
-  it("stores code chunk embeddings as vector(1536) with a generated tsvector", () => {
-    const columns = getTableConfig(codeChunks).columns;
-    const embedding = columns.find((column) => column.name === "embedding");
-    const fts = columns.find((column) => column.name === "fts");
+  it("stores code chunk embeddings as vector(1536) with HNSW cosine and GIN tsvector indexes", () => {
+    const config = getTableConfig(codeChunks);
+    const embedding = config.columns.find((column) => column.name === "embedding");
+    const fts = config.columns.find((column) => column.name === "fts");
 
     expect(embedding?.getSQLType()).toBe("vector(1536)");
     expect(fts?.getSQLType()).toBe("tsvector");
     expect(fts?.generated).toBeDefined();
+
+    const hnswIndex = config.indexes.find(
+      (entry) => entry.config.name === "code_chunks_embedding_hnsw_idx",
+    );
+    expect(hnswIndex?.config.method).toBe("hnsw");
+    const hnswColumn = hnswIndex?.config.columns[0] as
+      | { name?: string; indexConfig?: { opClass?: string } }
+      | undefined;
+    expect(hnswColumn?.name).toBe("embedding");
+    expect(hnswColumn?.indexConfig?.opClass).toBe("vector_cosine_ops");
+
+    const ginIndex = config.indexes.find(
+      (entry) => entry.config.name === "code_chunks_fts_gin_idx",
+    );
+    expect(ginIndex?.config.method).toBe("gin");
   });
 
   it("has every code_chunks and pr_reviews column from the spec", () => {
@@ -175,7 +192,7 @@ describe("database schema", () => {
     expect(uniqueIndex?.config.unique).toBe(true);
   });
 
-  it("stores active LLM provider and model preferences per user", () => {
+  it("stores active LLM and embedding provider preferences per user", () => {
     const config = getTableConfig(userAiPreferences);
 
     expect(config.name).toBe("user_ai_preferences");
@@ -185,6 +202,8 @@ describe("database schema", () => {
         "user_id",
         "llm_provider",
         "llm_model",
+        "embedding_provider",
+        "embedding_model",
         "created_at",
         "updated_at",
       ]),

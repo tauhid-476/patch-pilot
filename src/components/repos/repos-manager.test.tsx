@@ -31,6 +31,8 @@ describe("ReposManager", () => {
             fullName: "octocat/patch-pilot",
             defaultBranch: "main",
             lastIndexedCommit: null,
+            embeddingProvider: null,
+            embeddingModel: null,
             status: "pending",
             chunkCount: 0,
             createdAt: "2026-04-01T12:00:00.000Z",
@@ -157,6 +159,8 @@ describe("ReposManager", () => {
       fullName: "octocat/patch-pilot",
       defaultBranch: "main",
       lastIndexedCommit: "abcdef1234567",
+      embeddingProvider: "openai" as const,
+      embeddingModel: "text-embedding-3-small",
       status: "indexed" as const,
       chunkCount: 2,
       createdAt: "2026-04-01T12:00:00.000Z",
@@ -214,6 +218,8 @@ describe("ReposManager", () => {
     );
 
     expect(html).toContain("2 chunks");
+    expect(html).toContain("Hybrid Search");
+    expect(html).toContain("OpenAI · text-embedding-3-small · 1536d");
     expect(html).toContain("Chunk Browser");
     expect(html).toContain("addNumbers");
     expect(html).toContain("src/math.ts");

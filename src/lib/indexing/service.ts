@@ -1,3 +1,22 @@
+import type { AiPreferencesRepository } from "@/lib/credentials/preferences-repository";
+import {
+  EmbeddingProviderSwitchError,
+  getAiPreferences,
+  resolveActiveEmbeddingConfig,
+} from "@/lib/credentials/preferences-service";
+import {
+  getDefaultEmbeddingModel,
+  getEmbeddingSpec,
+  isEmbeddingProvider,
+  type EmbeddingProvider,
+} from "@/lib/credentials/providers";
+import type { CredentialRepository } from "@/lib/credentials/repository";
+import {
+  EmbeddingsConfigurationError,
+  formatChunkForEmbedding,
+  missingEmbeddingsKeyMessage,
+  type EmbeddingsClient,
+} from "@/lib/embeddings/client";
 import type { GitHubAppClient } from "@/lib/github/client";
 import { logGitHubEvent } from "@/lib/github/log";
 import type { RepoStore } from "@/lib/repos/repository";
@@ -12,8 +31,10 @@ import { chunkFile, chunkLineWindow, type CodeChunkDraft } from "./chunker";
 import { detectLanguage } from "./filter";
 import type {
   ChunkStore,
+  CodeChunkInsert,
   RepoChunkFileSummary,
   RepoChunkQuery,
+  RepositoryEmbeddingMeta,
   StoredCodeChunk,
 } from "./repository";
 
@@ -26,6 +47,8 @@ export type IndexRunSummary = {
   totalChunks: number;
   commitSha: string | null;
   truncated: boolean;
+  embeddingProvider: EmbeddingProvider | null;
+  embeddingModel: string | null;
 };
 
 export type IndexRepositoryResult = {
@@ -40,16 +63,34 @@ export type RepoChunksResponse = {
   total: number;
 };
 
+export type IndexRepositoryDeps = {
+  repoStore: RepoStore;
+  chunkStore: ChunkStore;
+  githubClient: GitHubAppClient;
+  credRepo?: CredentialRepository;
+  prefRepo?: AiPreferencesRepository;
+  embeddingsClient?: EmbeddingsClient;
+  allowPlatformFallback?: boolean;
+};
+
 export async function indexRepository(
-  deps: {
-    repoStore: RepoStore;
-    chunkStore: ChunkStore;
-    githubClient: GitHubAppClient;
+  deps: IndexRepositoryDeps,
+  input: {
+    userId: string;
+    repoId: string;
+    force?: boolean;
+    embeddingProvider?: unknown;
   },
-  input: { userId: string; repoId: string; force?: boolean },
 ): Promise<IndexRepositoryResult> {
   if (!isValidUuid(input.repoId)) {
     throw new RepositoryValidationError("Invalid repository id.");
+  }
+
+  if (
+    input.embeddingProvider !== undefined &&
+    !isEmbeddingProvider(input.embeddingProvider)
+  ) {
+    throw new RepositoryValidationError("Unsupported embedding provider.");
   }
 
   const repo = await deps.repoStore.findRepositoryById(
@@ -66,6 +107,57 @@ export async function indexRepository(
     );
   }
 
+  const hasEmbeddingsPipeline = Boolean(
+    deps.credRepo && deps.prefRepo && deps.embeddingsClient,
+  );
+
+  let targetProvider: EmbeddingProvider | null = null;
+  let embeddingApiKey: string | null = null;
+
+  if (hasEmbeddingsPipeline) {
+    targetProvider = input.embeddingProvider
+      ? (input.embeddingProvider as EmbeddingProvider)
+      : (await getAiPreferences(deps.prefRepo!, input.userId))
+          .embeddingProvider;
+
+    if (
+      repo.embeddingProvider !== null &&
+      repo.embeddingProvider !== targetProvider &&
+      !input.force
+    ) {
+      const currentSpec = getEmbeddingSpec(repo.embeddingProvider);
+      const targetSpec = getEmbeddingSpec(targetProvider);
+      throw new EmbeddingProviderSwitchError(
+        `${repo.owner}/${repo.name} is locked to ${currentSpec.providerLabel} (${repo.embeddingModel ?? currentSpec.model}). Run a full re-index to switch to ${targetSpec.providerLabel} (${targetSpec.model}) so vector spaces are never mixed.`,
+        [
+          {
+            id: repo.id,
+            fullName: `${repo.owner}/${repo.name}`,
+            embeddingProvider: repo.embeddingProvider,
+            embeddingModel: repo.embeddingModel,
+          },
+        ],
+      );
+    }
+
+    const resolvedConfig = await resolveActiveEmbeddingConfig(
+      deps.credRepo!,
+      deps.prefRepo!,
+      input.userId,
+      {
+        overrideProvider: targetProvider,
+        allowPlatformFallback: deps.allowPlatformFallback,
+      },
+    );
+
+    if (!resolvedConfig.apiKey) {
+      throw new EmbeddingsConfigurationError(
+        missingEmbeddingsKeyMessage(targetProvider),
+      );
+    }
+    embeddingApiKey = resolvedConfig.apiKey;
+  }
+
   await deps.chunkStore.setRepositoryIndexingStatus(repo.id, "indexing");
 
   try {
@@ -77,6 +169,9 @@ export async function indexRepository(
     });
 
     const existingHashes = await deps.chunkStore.listFileHashesByRepo(repo.id);
+    const missingEmbeddingPaths = hasEmbeddingsPipeline
+      ? new Set((await deps.chunkStore.listFilesMissingEmbeddings?.(repo.id)) ?? [])
+      : new Set<string>();
     const currentPaths = new Set(snapshot.files.map((file) => file.path));
 
     const removedFiles: string[] = [];
@@ -89,7 +184,9 @@ export async function indexRepository(
     const filesToChunk = input.force
       ? snapshot.files
       : snapshot.files.filter(
-          (file) => existingHashes.get(file.path) !== file.sha256,
+          (file) =>
+            existingHashes.get(file.path) !== file.sha256 ||
+            missingEmbeddingPaths.has(file.path),
         );
 
     const filesSkipped = snapshot.files.length - filesToChunk.length;
@@ -100,10 +197,6 @@ export async function indexRepository(
         .filter((file) => existingHashes.has(file.path))
         .map((file) => file.path),
     ];
-
-    if (pathsToDelete.length > 0) {
-      await deps.chunkStore.deleteChunksForFiles(repo.id, pathsToDelete);
-    }
 
     const allChunks: CodeChunkDraft[] = [];
     for (const file of filesToChunk) {
@@ -127,22 +220,71 @@ export async function indexRepository(
       }
     }
 
-    if (allChunks.length > 0) {
-      await deps.chunkStore.insertChunks(repo.id, allChunks);
+    let chunksToInsert: CodeChunkInsert[] = allChunks;
+    let embeddingMeta: RepositoryEmbeddingMeta | undefined;
+
+    if (hasEmbeddingsPipeline && targetProvider && embeddingApiKey) {
+      if (allChunks.length > 0) {
+        const texts = allChunks.map((chunk) =>
+          formatChunkForEmbedding(chunk, targetProvider),
+        );
+        const vectors = await deps.embeddingsClient!.embedTexts({
+          provider: targetProvider,
+          apiKey: embeddingApiKey,
+          texts,
+          taskType: "RETRIEVAL_DOCUMENT",
+        });
+
+        chunksToInsert = allChunks.map((chunk, idx) => ({
+          ...chunk,
+          embedding: vectors[idx]!,
+        }));
+        embeddingMeta = {
+          embeddingProvider: targetProvider,
+          embeddingModel: getDefaultEmbeddingModel(targetProvider),
+        };
+      } else if (input.force && snapshot.files.length === 0) {
+        embeddingMeta = {
+          embeddingProvider: null,
+          embeddingModel: null,
+        };
+      }
+    }
+
+    if (input.force && deps.chunkStore.deleteAllChunksForRepo) {
+      await deps.chunkStore.deleteAllChunksForRepo(repo.id);
+    } else if (pathsToDelete.length > 0) {
+      await deps.chunkStore.deleteChunksForFiles(repo.id, pathsToDelete);
+    }
+
+    if (chunksToInsert.length > 0) {
+      await deps.chunkStore.insertChunks(repo.id, chunksToInsert);
     }
 
     await deps.chunkStore.setRepositoryIndexingStatus(
       repo.id,
       "indexed",
       snapshot.commitSha,
+      embeddingMeta,
     );
 
     const totalChunks = await deps.chunkStore.countChunksByRepo(repo.id);
+    const resolvedEmbeddingProvider =
+      embeddingMeta !== undefined
+        ? embeddingMeta.embeddingProvider
+        : repo.embeddingProvider;
+    const resolvedEmbeddingModel =
+      embeddingMeta !== undefined
+        ? embeddingMeta.embeddingModel
+        : repo.embeddingModel;
+
     const updatedRepo =
       (await deps.repoStore.findRepositoryById(input.userId, repo.id)) ?? {
         ...repo,
         status: "indexed" as const,
         lastIndexedCommit: snapshot.commitSha,
+        embeddingProvider: resolvedEmbeddingProvider,
+        embeddingModel: resolvedEmbeddingModel,
         chunkCount: totalChunks,
       };
 
@@ -156,10 +298,12 @@ export async function indexRepository(
         filesProcessed: filesToChunk.length,
         filesSkipped,
         filesRemoved: removedFiles.length,
-        chunksWritten: allChunks.length,
+        chunksWritten: chunksToInsert.length,
         totalChunks,
         commitSha: snapshot.commitSha,
         truncated: snapshot.truncated,
+        embeddingProvider: updatedRepo.embeddingProvider ?? null,
+        embeddingModel: updatedRepo.embeddingModel ?? null,
       },
     };
   } catch (error) {

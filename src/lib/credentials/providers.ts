@@ -1,16 +1,20 @@
 import {
   CREDENTIAL_PROVIDERS,
+  EMBEDDING_PROVIDERS,
   LLM_PROVIDERS,
   type CredentialProvider,
+  type EmbeddingProvider,
   type LlmProvider,
 } from "./types";
 
 export {
   CREDENTIAL_PROVIDERS,
   CREDENTIAL_STATUSES,
+  EMBEDDING_PROVIDERS,
   LLM_PROVIDERS,
   type CredentialProvider,
   type CredentialStatus,
+  type EmbeddingProvider,
   type LlmProvider,
 } from "./types";
 
@@ -30,10 +34,40 @@ export type LlmModelOption = {
   note: string;
 };
 
+export const EMBEDDING_DIMENSIONS = 1536 as const;
+
+export type EmbeddingModelSpec = {
+  provider: EmbeddingProvider;
+  providerLabel: string;
+  model: string;
+  dimensions: number;
+  note: string;
+};
+
+export const EMBEDDING_MODELS_BY_PROVIDER: Record<
+  EmbeddingProvider,
+  EmbeddingModelSpec
+> = {
+  openai: {
+    provider: "openai",
+    providerLabel: "OpenAI",
+    model: "text-embedding-3-small",
+    dimensions: EMBEDDING_DIMENSIONS,
+    note: "Pay-as-you-go · 1536d",
+  },
+  google: {
+    provider: "google",
+    providerLabel: "Google AI",
+    model: "gemini-embedding-001",
+    dimensions: EMBEDDING_DIMENSIONS,
+    note: "Free tier available · 1536d",
+  },
+};
+
 export const EMBEDDING_MODEL_SPEC = {
   provider: "OpenAI",
   model: "text-embedding-3-small",
-  dimensions: 1536,
+  dimensions: EMBEDDING_DIMENSIONS,
 } as const;
 
 export const LLM_MODELS_BY_PROVIDER: Record<
@@ -135,6 +169,41 @@ export function isLlmProvider(value: unknown): value is LlmProvider {
     typeof value === "string" &&
     (LLM_PROVIDERS as readonly string[]).includes(value)
   );
+}
+
+export function isEmbeddingProvider(
+  value: unknown,
+): value is EmbeddingProvider {
+  return (
+    typeof value === "string" &&
+    (EMBEDDING_PROVIDERS as readonly string[]).includes(value)
+  );
+}
+
+export function getEmbeddingSpec(
+  provider: EmbeddingProvider,
+): EmbeddingModelSpec {
+  return EMBEDDING_MODELS_BY_PROVIDER[provider];
+}
+
+export function getDefaultEmbeddingModel(provider: EmbeddingProvider): string {
+  return EMBEDDING_MODELS_BY_PROVIDER[provider].model;
+}
+
+export function isValidEmbeddingModelForProvider(
+  provider: EmbeddingProvider,
+  model: unknown,
+): model is string {
+  return (
+    typeof model === "string" &&
+    EMBEDDING_MODELS_BY_PROVIDER[provider].model === model
+  );
+}
+
+export function credentialSlotForEmbeddingProvider(
+  provider: EmbeddingProvider,
+): CredentialProvider {
+  return provider === "google" ? "google" : "embeddings";
 }
 
 export function getModelsForProvider(

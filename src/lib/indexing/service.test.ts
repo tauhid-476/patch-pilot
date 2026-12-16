@@ -1,20 +1,43 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RepositoryStatus } from "@/db/schema";
+import { encryptSecret } from "@/lib/credentials/crypto";
+import type {
+  AiPreferencesRecord,
+  AiPreferencesRepository,
+} from "@/lib/credentials/preferences-repository";
+import { EmbeddingProviderSwitchError } from "@/lib/credentials/preferences-service";
+import {
+  EMBEDDING_DIMENSIONS,
+  type EmbeddingProvider,
+} from "@/lib/credentials/providers";
+import type {
+  CredentialRecord,
+  CredentialRepository,
+} from "@/lib/credentials/repository";
+import {
+  EmbeddingsConfigurationError,
+  EmbeddingsKeyError,
+  type EmbeddingsClient,
+} from "@/lib/embeddings/client";
 import { GitHubApiError, type GitHubAppClient } from "@/lib/github/client";
 import type { RepoStore, RepositoryRecord } from "@/lib/repos/repository";
 import {
   RepositoryNotFoundError,
   RepositoryValidationError,
 } from "@/lib/repos/service";
-import type { CodeChunkDraft } from "./chunker";
 import { computeSha256 } from "./filter";
 import type {
   ChunkStore,
+  CodeChunkInsert,
   RepoChunkFileSummary,
   RepoChunkQuery,
   StoredCodeChunk,
 } from "./repository";
 import { getRepositoryChunks, indexRepository } from "./service";
+
+type StoredChunkWithVector = StoredCodeChunk & {
+  embedding: number[] | null;
+};
 
 function createInMemoryHarness(initialRepo?: Partial<RepositoryRecord>) {
   const repo: RepositoryRecord = {
@@ -26,6 +49,8 @@ function createInMemoryHarness(initialRepo?: Partial<RepositoryRecord>) {
     name: "demo-app",
     defaultBranch: "main",
     lastIndexedCommit: null,
+    embeddingProvider: null,
+    embeddingModel: null,
     status: "pending",
     chunkCount: 0,
     createdAt: new Date("2026-04-01T12:00:00.000Z"),
@@ -33,7 +58,7 @@ function createInMemoryHarness(initialRepo?: Partial<RepositoryRecord>) {
   };
 
   const repos: RepositoryRecord[] = [repo];
-  const chunks: StoredCodeChunk[] = [];
+  const chunks: StoredChunkWithVector[] = [];
   const statusHistory: RepositoryStatus[] = [];
 
   const repoStore = {
@@ -48,13 +73,22 @@ function createInMemoryHarness(initialRepo?: Partial<RepositoryRecord>) {
   } as unknown as RepoStore;
 
   const chunkStore: ChunkStore = {
-    async setRepositoryIndexingStatus(repoId, status, lastIndexedCommit) {
+    async setRepositoryIndexingStatus(
+      repoId,
+      status,
+      lastIndexedCommit,
+      embeddingMeta,
+    ) {
       statusHistory.push(status);
       const target = repos.find((r) => r.id === repoId);
       if (target) {
         target.status = status;
         if (lastIndexedCommit !== undefined) {
           target.lastIndexedCommit = lastIndexedCommit;
+        }
+        if (embeddingMeta !== undefined) {
+          target.embeddingProvider = embeddingMeta.embeddingProvider;
+          target.embeddingModel = embeddingMeta.embeddingModel;
         }
       }
     },
@@ -67,6 +101,15 @@ function createInMemoryHarness(initialRepo?: Partial<RepositoryRecord>) {
       }
       return map;
     },
+    async listFilesMissingEmbeddings(repoId) {
+      const paths = new Set<string>();
+      for (const chunk of chunks) {
+        if (chunk.repoId === repoId && chunk.embedding === null) {
+          paths.add(chunk.filePath);
+        }
+      }
+      return [...paths];
+    },
     async deleteChunksForFiles(repoId, filePaths) {
       const targetSet = new Set(filePaths);
       for (let i = chunks.length - 1; i >= 0; i -= 1) {
@@ -75,7 +118,14 @@ function createInMemoryHarness(initialRepo?: Partial<RepositoryRecord>) {
         }
       }
     },
-    async insertChunks(repoId, drafts: CodeChunkDraft[]) {
+    async deleteAllChunksForRepo(repoId) {
+      for (let i = chunks.length - 1; i >= 0; i -= 1) {
+        if (chunks[i]!.repoId === repoId) {
+          chunks.splice(i, 1);
+        }
+      }
+    },
+    async insertChunks(repoId, drafts: CodeChunkInsert[]) {
       for (const draft of drafts) {
         chunks.push({
           id: `chunk-${chunks.length + 1}`,
@@ -87,11 +137,16 @@ function createInMemoryHarness(initialRepo?: Partial<RepositoryRecord>) {
           endLine: draft.endLine,
           language: draft.language,
           content: draft.content,
+          embedding: draft.embedding ?? null,
         });
       }
     },
     async countChunksByRepo(repoId) {
       return chunks.filter((c) => c.repoId === repoId).length;
+    },
+    async countEmbeddedChunksByRepo(repoId) {
+      return chunks.filter((c) => c.repoId === repoId && c.embedding !== null)
+        .length;
     },
     async listRepoChunkFiles(repoId): Promise<RepoChunkFileSummary[]> {
       const byFile = new Map<string, RepoChunkFileSummary>();
@@ -137,12 +192,107 @@ function createInMemoryHarness(initialRepo?: Partial<RepositoryRecord>) {
       const limit = Math.min(100, Math.max(1, query.limit ?? 50));
       return {
         total: filtered.length,
-        chunks: filtered.slice(offset, offset + limit),
+        chunks: filtered.slice(offset, offset + limit).map((item) => ({
+          id: item.id,
+          repoId: item.repoId,
+          filePath: item.filePath,
+          fileHash: item.fileHash,
+          symbolName: item.symbolName,
+          startLine: item.startLine,
+          endLine: item.endLine,
+          language: item.language,
+          content: item.content,
+        })),
       };
     },
   };
 
   return { repo, chunks, statusHistory, repoStore, chunkStore };
+}
+
+function makeCredentialDeps(options: {
+  userId?: string;
+  embeddingProvider?: EmbeddingProvider;
+  embeddingsKey?: string | null;
+  googleKey?: string | null;
+}) {
+  const userId = options.userId ?? "user_1";
+  const provider = options.embeddingProvider ?? "openai";
+  process.env.CREDENTIALS_ENCRYPTION_KEY ??= "44".repeat(32);
+
+  const credMap = new Map<string, CredentialRecord>();
+  if (options.embeddingsKey) {
+    credMap.set(`${userId}:embeddings`, {
+      provider: "embeddings",
+      encryptedValue: encryptSecret(
+        options.embeddingsKey,
+        undefined,
+        `${userId}:embeddings`,
+      ),
+      fingerprint: "fp",
+      hint: "1234",
+      status: "valid",
+      lastValidatedAt: new Date(),
+      updatedAt: new Date(),
+    });
+  }
+  if (options.googleKey) {
+    credMap.set(`${userId}:google`, {
+      provider: "google",
+      encryptedValue: encryptSecret(
+        options.googleKey,
+        undefined,
+        `${userId}:google`,
+      ),
+      fingerprint: "fp",
+      hint: "5678",
+      status: "valid",
+      lastValidatedAt: new Date(),
+      updatedAt: new Date(),
+    });
+  }
+
+  const credRepo = {
+    async find(uid: string, slot: string) {
+      return credMap.get(`${uid}:${slot}`) ?? null;
+    },
+  } as unknown as CredentialRepository;
+
+  const prefRecord: AiPreferencesRecord = {
+    llmProvider: "openai",
+    llmModel: "gpt-4.1",
+    embeddingProvider: provider,
+    embeddingModel:
+      provider === "google"
+        ? "gemini-embedding-001"
+        : "text-embedding-3-small",
+    updatedAt: new Date(),
+  };
+
+  const prefRepo = {
+    async find(uid: string) {
+      return uid === userId ? prefRecord : null;
+    },
+  } as unknown as AiPreferencesRepository;
+
+  return { credRepo, prefRepo };
+}
+
+function makeEmbeddingsClient(seed = 0.05): EmbeddingsClient {
+  return {
+    embedTexts: vi.fn(async ({ texts }: { texts: string[] }) =>
+      texts.map((_, idx) =>
+        Array.from({ length: EMBEDDING_DIMENSIONS }, (__, dim) =>
+          dim === 0 ? idx + 1 : seed,
+        ),
+      ),
+    ),
+    embedQuery: vi.fn(async () =>
+      Array.from({ length: EMBEDDING_DIMENSIONS }, (_, dim) =>
+        dim === 0 ? 1 : seed,
+      ),
+    ),
+  };
 }
 
 function makeGitHubClient(
@@ -222,6 +372,182 @@ describe("indexing service", () => {
       endLine: 3,
       fileHash: computeSha256(mdDoc),
     });
+  });
+
+  it("generates 1536-dim embeddings with the configured provider and locks the repo vector space", async () => {
+    const harness = createInMemoryHarness();
+    const { credRepo, prefRepo } = makeCredentialDeps({
+      embeddingProvider: "google",
+      googleKey: "AIzaSyTestGoogleEmbedKey",
+    });
+    const embeddingsClient = makeEmbeddingsClient(0.25);
+
+    const result = await indexRepository(
+      {
+        repoStore: harness.repoStore,
+        chunkStore: harness.chunkStore,
+        githubClient: makeGitHubClient([
+          {
+            path: "src/auth.ts",
+            content: "export function verifyToken() { return true; }\n",
+          },
+        ]),
+        credRepo,
+        prefRepo,
+        embeddingsClient,
+      },
+      { userId: "user_1", repoId: harness.repo.id },
+    );
+
+    expect(embeddingsClient.embedTexts).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "google",
+        taskType: "RETRIEVAL_DOCUMENT",
+      }),
+    );
+    expect(harness.chunks[0]?.embedding).toHaveLength(1536);
+    expect(result.repository.embeddingProvider).toBe("google");
+    expect(result.repository.embeddingModel).toBe("gemini-embedding-001");
+    expect(result.summary.embeddingProvider).toBe("google");
+  });
+
+  it("blocks mixing vector spaces on incremental re-index and allows explicit force re-index to switch providers", async () => {
+    const harness = createInMemoryHarness();
+    const { credRepo, prefRepo } = makeCredentialDeps({
+      embeddingProvider: "openai",
+      embeddingsKey: "sk-openai-embed-key",
+      googleKey: "AIzaSyGoogleEmbedKey",
+    });
+    const embeddingsClient = makeEmbeddingsClient(0.1);
+    const githubClient = makeGitHubClient(
+      [{ path: "src/app.ts", content: "export const A = 1;\n" }],
+      "commit-1",
+    );
+
+    await indexRepository(
+      {
+        repoStore: harness.repoStore,
+        chunkStore: harness.chunkStore,
+        githubClient,
+        credRepo,
+        prefRepo,
+        embeddingsClient,
+      },
+      { userId: "user_1", repoId: harness.repo.id },
+    );
+
+    expect(harness.repo.embeddingProvider).toBe("openai");
+
+    // Attempting an incremental re-index with Google must fail cleanly without touching chunks.
+    await expect(
+      indexRepository(
+        {
+          repoStore: harness.repoStore,
+          chunkStore: harness.chunkStore,
+          githubClient,
+          credRepo,
+          prefRepo,
+          embeddingsClient,
+        },
+        {
+          userId: "user_1",
+          repoId: harness.repo.id,
+          embeddingProvider: "google",
+        },
+      ),
+    ).rejects.toBeInstanceOf(EmbeddingProviderSwitchError);
+
+    expect(harness.chunks).toHaveLength(1);
+    expect(harness.repo.embeddingProvider).toBe("openai");
+
+    // Explicit force: true wipes and re-embeds all chunks under Google.
+    const switched = await indexRepository(
+      {
+        repoStore: harness.repoStore,
+        chunkStore: harness.chunkStore,
+        githubClient,
+        credRepo,
+        prefRepo,
+        embeddingsClient,
+      },
+      {
+        userId: "user_1",
+        repoId: harness.repo.id,
+        force: true,
+        embeddingProvider: "google",
+      },
+    );
+
+    expect(switched.repository.embeddingProvider).toBe("google");
+    expect(switched.repository.embeddingModel).toBe("gemini-embedding-001");
+    expect(harness.chunks).toHaveLength(1);
+  });
+
+  it("preserves existing chunks when embeddings key is missing or rejected", async () => {
+    const harness = createInMemoryHarness();
+    const { credRepo: validCreds, prefRepo } = makeCredentialDeps({
+      embeddingProvider: "openai",
+      embeddingsKey: "sk-valid-key",
+    });
+    const githubClient = makeGitHubClient([
+      { path: "src/app.ts", content: "export const B = 2;\n" },
+    ]);
+
+    await indexRepository(
+      {
+        repoStore: harness.repoStore,
+        chunkStore: harness.chunkStore,
+        githubClient,
+        credRepo: validCreds,
+        prefRepo,
+        embeddingsClient: makeEmbeddingsClient(),
+      },
+      { userId: "user_1", repoId: harness.repo.id },
+    );
+
+    const existingId = harness.chunks[0]?.id;
+
+    // Missing key
+    const { credRepo: emptyCreds } = makeCredentialDeps({
+      embeddingProvider: "openai",
+      embeddingsKey: null,
+    });
+    await expect(
+      indexRepository(
+        {
+          repoStore: harness.repoStore,
+          chunkStore: harness.chunkStore,
+          githubClient,
+          credRepo: emptyCreds,
+          prefRepo,
+          embeddingsClient: makeEmbeddingsClient(),
+        },
+        { userId: "user_1", repoId: harness.repo.id, force: true },
+      ),
+    ).rejects.toBeInstanceOf(EmbeddingsConfigurationError);
+    expect(harness.chunks[0]?.id).toBe(existingId);
+
+    // Rejected key during embedding API call
+    const failingEmbeddingsClient: EmbeddingsClient = {
+      embedTexts: vi.fn(async () => {
+        throw new EmbeddingsKeyError("OpenAI rejected your embeddings key (HTTP 401).");
+      }),
+      embedQuery: vi.fn(),
+    };
+    await expect(
+      indexRepository(
+        {
+          repoStore: harness.repoStore,
+          chunkStore: harness.chunkStore,
+          githubClient,
+          credRepo: validCreds,
+          prefRepo,
+          embeddingsClient: failingEmbeddingsClient,
+        },
+        { userId: "user_1", repoId: harness.repo.id, force: true },
+      ),
+    ).rejects.toBeInstanceOf(EmbeddingsKeyError);
+    expect(harness.chunks[0]?.id).toBe(existingId);
   });
 
   it("incrementally skips unchanged files, updates modified files, and removes deleted files", async () => {

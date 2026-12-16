@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server";
 import {
   currentUserId,
   jsonError,
@@ -8,10 +9,12 @@ import {
 import { logCredentialEvent } from "@/lib/credentials/log";
 import { getAiPreferencesRepository } from "@/lib/credentials/preferences-repository";
 import {
+  EmbeddingProviderSwitchError,
   getAiPreferences,
   saveAiPreferences,
 } from "@/lib/credentials/preferences-service";
 import { CredentialValidationError } from "@/lib/credentials/service";
+import { getRepoStore } from "@/lib/repos/repository";
 
 export const dynamic = "force-dynamic";
 
@@ -51,10 +54,22 @@ export async function PUT(request: Request) {
       {
         llmProvider: body.llmProvider,
         llmModel: body.llmModel,
+        embeddingProvider: body.embeddingProvider,
+        embeddingModel: body.embeddingModel,
       },
+      { repoStore: getRepoStore() },
     );
     return jsonOk({ preferences });
   } catch (error) {
+    if (error instanceof EmbeddingProviderSwitchError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          conflictingRepos: error.conflictingRepos,
+        },
+        { status: 409, headers: { "cache-control": "no-store" } },
+      );
+    }
     if (error instanceof CredentialValidationError) {
       return jsonError(error.message, 400);
     }

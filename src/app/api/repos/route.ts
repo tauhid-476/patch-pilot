@@ -1,3 +1,11 @@
+import { getAiPreferencesRepository } from "@/lib/credentials/preferences-repository";
+import { getCredentialRepository } from "@/lib/credentials/repository";
+import {
+  EmbeddingsConfigurationError,
+  EmbeddingsKeyError,
+  EmbeddingsProviderError,
+  getEmbeddingsClient,
+} from "@/lib/embeddings/client";
 import { GitHubApiError, getGitHubAppClient } from "@/lib/github/client";
 import { isGitHubAppConfigured } from "@/lib/github/config";
 import { logGitHubEvent } from "@/lib/github/log";
@@ -72,6 +80,9 @@ export async function POST(request: Request) {
           repoStore,
           chunkStore: getChunkStore(),
           githubClient,
+          credRepo: getCredentialRepository(),
+          prefRepo: getAiPreferencesRepository(),
+          embeddingsClient: getEmbeddingsClient(),
         },
         { userId, repoId: repository.id },
       );
@@ -85,7 +96,10 @@ export async function POST(request: Request) {
     } catch (indexError) {
       logGitHubEvent("repos.initial_index_failed", { repoId: repository.id });
       const indexingError =
-        indexError instanceof GitHubApiError
+        indexError instanceof GitHubApiError ||
+        indexError instanceof EmbeddingsConfigurationError ||
+        indexError instanceof EmbeddingsKeyError ||
+        indexError instanceof EmbeddingsProviderError
           ? indexError.message
           : "Repository connected, but initial file indexing failed. Retry from the Repositories page.";
       return jsonOk(

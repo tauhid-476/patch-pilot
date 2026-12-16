@@ -6,12 +6,18 @@ const {
   getGitHubAppClient,
   getRepoStore,
   getChunkStore,
+  getCredentialRepository,
+  getAiPreferencesRepository,
+  getEmbeddingsClient,
   indexRepository,
 } = vi.hoisted(() => ({
   getServerSession: vi.fn(),
   getGitHubAppClient: vi.fn(),
   getRepoStore: vi.fn(),
   getChunkStore: vi.fn(),
+  getCredentialRepository: vi.fn(),
+  getAiPreferencesRepository: vi.fn(),
+  getEmbeddingsClient: vi.fn(),
   indexRepository: vi.fn(),
 }));
 
@@ -24,6 +30,16 @@ vi.mock("@/lib/github/client", async () => {
 });
 vi.mock("@/lib/repos/repository", () => ({ getRepoStore }));
 vi.mock("@/lib/indexing/repository", () => ({ getChunkStore }));
+vi.mock("@/lib/credentials/repository", () => ({ getCredentialRepository }));
+vi.mock("@/lib/credentials/preferences-repository", () => ({
+  getAiPreferencesRepository,
+}));
+vi.mock("@/lib/embeddings/client", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/embeddings/client")>(
+    "@/lib/embeddings/client",
+  );
+  return { ...actual, getEmbeddingsClient };
+});
 vi.mock("@/lib/indexing/service", () => ({ indexRepository }));
 
 import { GET, POST } from "./route";
@@ -55,6 +71,9 @@ describe("/api/repos", () => {
     getGitHubAppClient.mockReset();
     getRepoStore.mockReset();
     getChunkStore.mockReset();
+    getCredentialRepository.mockReset();
+    getAiPreferencesRepository.mockReset();
+    getEmbeddingsClient.mockReset();
     indexRepository.mockReset();
   });
 
@@ -79,6 +98,8 @@ describe("/api/repos", () => {
           name: "patch-pilot",
           defaultBranch: "main",
           lastIndexedCommit: null,
+          embeddingProvider: null,
+          embeddingModel: null,
           status: "pending",
           createdAt: new Date("2026-04-01T12:00:00.000Z"),
         },
@@ -103,6 +124,8 @@ describe("/api/repos", () => {
       id: "repo-uuid-1",
       ...input,
       lastIndexedCommit: null,
+      embeddingProvider: null,
+      embeddingModel: null,
       status: input.status ?? "pending",
       chunkCount: 0,
       createdAt: new Date("2026-04-01T12:00:00.000Z"),
@@ -150,6 +173,8 @@ describe("/api/repos", () => {
         fullName: "octocat/patch-pilot",
         defaultBranch: "main",
         lastIndexedCommit: "sha1234",
+        embeddingProvider: "openai",
+        embeddingModel: "text-embedding-3-small",
         status: "indexed",
         chunkCount: 8,
         createdAt: "2026-04-01T12:00:00.000Z",
@@ -163,6 +188,8 @@ describe("/api/repos", () => {
         totalChunks: 8,
         commitSha: "sha1234",
         truncated: false,
+        embeddingProvider: "openai",
+        embeddingModel: "text-embedding-3-small",
       },
     });
 
@@ -211,6 +238,8 @@ describe("/api/repos", () => {
         id: "repo-uuid-2",
         ...input,
         lastIndexedCommit: null,
+        embeddingProvider: null,
+        embeddingModel: null,
         status: input.status ?? "pending",
         chunkCount: 0,
         createdAt: new Date("2026-04-01T12:00:00.000Z"),

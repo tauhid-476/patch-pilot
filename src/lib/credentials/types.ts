@@ -2,6 +2,10 @@ export const LLM_PROVIDERS = ["openai", "anthropic", "google"] as const;
 
 export type LlmProvider = (typeof LLM_PROVIDERS)[number];
 
+export const EMBEDDING_PROVIDERS = ["openai", "google"] as const;
+
+export type EmbeddingProvider = (typeof EMBEDDING_PROVIDERS)[number];
+
 export const CREDENTIAL_PROVIDERS = [
   "openai",
   "anthropic",

@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { CornerMarks, SectionLabel } from "@/components/brand/blueprint";
 import { ChunkBrowser } from "@/components/repos/chunk-browser";
+import { HybridSearchPanel } from "@/components/repos/hybrid-search-panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -66,6 +67,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { RepositoryStatus } from "@/db/schema";
+import type { EmbeddingProvider } from "@/lib/credentials/providers";
 import type { RepoChunksResponse } from "@/lib/indexing/service";
 import type {
   AccessibleRepository,
@@ -87,6 +89,7 @@ export type ReposManagerProps = {
   initialAccessibleRepos?: AccessibleRepository[];
   initialAccessibleError?: string | null;
   initialChunks?: RepoChunksResponse | null;
+  activeWorkspaceEmbeddingProvider?: EmbeddingProvider;
   githubAppConfigured: boolean;
   loadError?: string | null;
   installBanner?: InstallBanner | null;
@@ -172,6 +175,7 @@ export function ReposManager({
   initialAccessibleRepos = [],
   initialAccessibleError = null,
   initialChunks = null,
+  activeWorkspaceEmbeddingProvider = "openai",
   githubAppConfigured,
   loadError = null,
   installBanner = null,
@@ -358,7 +362,10 @@ export function ReposManager({
     }
   }
 
-  async function handleIndexRepo(repo: PublicRepository) {
+  async function handleIndexRepo(
+    repo: PublicRepository,
+    options: { force?: boolean; embeddingProvider?: EmbeddingProvider } = {},
+  ) {
     if (indexingRepoId) return;
     setIndexingRepoId(repo.id);
     setActionError(null);
@@ -368,7 +375,12 @@ export function ReposManager({
         `/api/repos/${repo.id}/index`,
         {
           method: "POST",
-          body: JSON.stringify({}),
+          body: JSON.stringify({
+            ...(options.force ? { force: true } : {}),
+            ...(options.embeddingProvider
+              ? { embeddingProvider: options.embeddingProvider }
+              : {}),
+          }),
         },
       );
 
@@ -380,11 +392,13 @@ export function ReposManager({
       setSelectedBrowserRepoId(data.repository.id);
       setChunkRefreshKey((k) => k + 1);
     } catch (error) {
-      setRepositories((prev) =>
-        prev.map((item) =>
-          item.id === repo.id ? { ...item, status: "failed" } : item,
-        ),
-      );
+      if (!options.force) {
+        setRepositories((prev) =>
+          prev.map((item) =>
+            item.id === repo.id ? { ...item, status: "failed" } : item,
+          ),
+        );
+      }
       setActionError(
         error instanceof Error
           ? error.message
@@ -758,16 +772,27 @@ export function ReposManager({
       </section>
 
       {repositories.length > 0 ? (
-        <ChunkBrowser
-          key={selectedBrowserRepoId ?? "none"}
-          repositories={repositories}
-          selectedRepoId={selectedBrowserRepoId}
-          onSelectRepo={setSelectedBrowserRepoId}
-          onTriggerIndex={handleIndexRepo}
-          indexingRepoId={indexingRepoId}
-          refreshKey={chunkRefreshKey}
-          initialSnapshot={initialChunks}
-        />
+        <>
+          <HybridSearchPanel
+            repositories={repositories}
+            selectedRepoId={selectedBrowserRepoId}
+            onSelectRepo={setSelectedBrowserRepoId}
+            onTriggerIndex={handleIndexRepo}
+            indexingRepoId={indexingRepoId}
+            activeWorkspaceEmbeddingProvider={activeWorkspaceEmbeddingProvider}
+          />
+
+          <ChunkBrowser
+            key={selectedBrowserRepoId ?? "none"}
+            repositories={repositories}
+            selectedRepoId={selectedBrowserRepoId}
+            onSelectRepo={setSelectedBrowserRepoId}
+            onTriggerIndex={handleIndexRepo}
+            indexingRepoId={indexingRepoId}
+            refreshKey={chunkRefreshKey}
+            initialSnapshot={initialChunks}
+          />
+        </>
       ) : null}
 
       {/* Add repository modal */}
