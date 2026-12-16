@@ -14,3 +14,4 @@
 - [ ] Search panel on the repo page returns results with file/symbol/line context
 - [ ] Tests cover RRF fusion ordering and an empty-index case
 - [ ] Missing/invalid embeddings key surfaces a clear, non-crashing error
+- [ ] Free-tier alternative: support Google `gemini-embedding-001` (`outputDimensionality: 1536`) using a Google AI Studio key alongside OpenAI `text-embedding-3-small`, locked per workspace/repo (requiring explicit re-index before switching embedding providers so incompatible vector spaces are never mixed in `code_chunks`)

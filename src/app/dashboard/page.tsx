@@ -5,6 +5,8 @@ import { SectionLabel } from "@/components/brand/blueprint";
 import { logCredentialEvent } from "@/lib/credentials/log";
 import { getCredentialRepository } from "@/lib/credentials/repository";
 import { listCredentials } from "@/lib/credentials/service";
+import { logGitHubEvent } from "@/lib/github/log";
+import { getRepoStore } from "@/lib/repos/repository";
 import { requireServerSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -16,16 +18,21 @@ export const metadata: Metadata = {
 
 export default async function DashboardPage() {
   const session = await requireServerSession();
-  const credentials = await listCredentials(
-    getCredentialRepository(),
-    session.user.id,
-  ).catch(() => {
-    logCredentialEvent("credentials.dashboard_count_failed");
-    return [];
-  });
+  const [credentials, repoCount] = await Promise.all([
+    listCredentials(getCredentialRepository(), session.user.id).catch(() => {
+      logCredentialEvent("credentials.dashboard_count_failed");
+      return [];
+    }),
+    getRepoStore()
+      .countRepositories(session.user.id)
+      .catch(() => {
+        logGitHubEvent("repos.dashboard_count_failed");
+        return 0;
+      }),
+  ]);
 
   const metrics = [
-    { label: "Connected repos", value: "0" },
+    { label: "Connected repos", value: String(repoCount) },
     { label: "Reviews run", value: "0" },
     { label: "Verified fixes", value: "0" },
     { label: "BYOK keys", value: String(credentials.length) },
@@ -101,18 +108,28 @@ export default async function DashboardPage() {
           </span>
         </Link>
 
-        <div className="border border-paper/10 bg-ink-900 p-6">
+        <Link
+          href="/dashboard/repos"
+          className="group border border-paper/10 bg-ink-900 p-6 transition-colors hover:border-signal-400/40"
+        >
           <p className="mono-label text-[10px] text-signal-400">
-            [ Next · Ticket 04 ]
+            [ Repositories ]
           </p>
           <h2 className="mt-3 text-lg font-medium tracking-[-0.02em] text-paper-50">
             Connect a GitHub Repository
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-ink-400">
-            Install the PatchPilot GitHub App to index AST chunks and run
-            sandbox-verified PR reviews.
+            {repoCount > 0
+              ? `${repoCount} ${
+                  repoCount === 1 ? "repository" : "repositories"
+                } connected. Add more or manage GitHub App installations.`
+              : "Install the PatchPilot GitHub App to connect repositories for AST indexing and verified PR reviews."}
           </p>
-        </div>
+          <span className="mt-4 inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-signal-400">
+            {repoCount > 0 ? "Manage repositories" : "Connect a repository"}
+            <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+          </span>
+        </Link>
       </section>
     </div>
   );

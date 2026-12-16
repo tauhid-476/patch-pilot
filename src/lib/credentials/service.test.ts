@@ -11,6 +11,7 @@ import {
   getCredentialSecret,
   listCredentials,
   resolveProviderCredential,
+  reuseOpenAiKeyForEmbeddings,
   saveCredential,
   testSavedCredential,
 } from "./service";
@@ -290,5 +291,34 @@ describe("credential service", () => {
     await expect(deleteCredential(repo, "user_1", "google")).resolves.toBe(
       false,
     );
+  });
+
+  it("reuses a stored OpenAI key for embeddings without exposing plaintext", async () => {
+    const { repo, records } = createFakeRepository();
+
+    await expect(
+      reuseOpenAiKeyForEmbeddings(repo, "user_1", { masterKey: MASTER_KEY }),
+    ).rejects.toBeInstanceOf(CredentialNotFoundError);
+
+    await saveCredential(repo, "user_1", "openai", API_KEY, {
+      masterKey: MASTER_KEY,
+    });
+    const copied = await reuseOpenAiKeyForEmbeddings(repo, "user_1", {
+      masterKey: MASTER_KEY,
+    });
+
+    expect(copied).toMatchObject({
+      provider: "embeddings",
+      status: "unvalidated",
+      maskedKey: "••••••••CRET",
+    });
+    expect(JSON.stringify(copied)).not.toContain(API_KEY);
+    expect(
+      decryptSecret(
+        records.get("user_1:embeddings")!.encryptedValue,
+        MASTER_KEY,
+        "user_1:embeddings",
+      ),
+    ).toBe(API_KEY);
   });
 });

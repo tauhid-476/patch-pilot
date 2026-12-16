@@ -15,6 +15,7 @@ import {
 import type {
   CredentialProvider,
   CredentialStatus,
+  LlmProvider,
 } from "../lib/credentials/types";
 
 /**
@@ -183,12 +184,32 @@ export const userCredentials = pgTable(
   ],
 );
 
+export const userAiPreferences = pgTable("user_ai_preferences", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: text("user_id")
+    .notNull()
+    .unique()
+    .references(() => user.id, { onDelete: "cascade" }),
+  llmProvider: text("llm_provider")
+    .$type<LlmProvider>()
+    .notNull()
+    .default("openai"),
+  llmModel: text("llm_model").notNull().default("gpt-4.1"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export const repositories = pgTable(
   "repositories",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     // Better-Auth user ids are text, so this is intentionally not a FK yet.
     userId: text("user_id").notNull(),
+    installationId: bigint("installation_id", { mode: "number" }),
     githubRepoId: bigint("github_repo_id", { mode: "number" }).notNull(),
     owner: text("owner").notNull(),
     name: text("name").notNull(),
@@ -208,6 +229,33 @@ export const repositories = pgTable(
       table.name,
     ),
     index("repositories_user_id_idx").on(table.userId),
+  ],
+);
+
+export const githubInstallations = pgTable(
+  "github_installations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    installationId: bigint("installation_id", { mode: "number" }).notNull(),
+    accountLogin: text("account_login").notNull(),
+    accountType: text("account_type").notNull(),
+    repositorySelection: text("repository_selection").notNull().default("all"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("github_installations_user_installation_unique").on(
+      table.userId,
+      table.installationId,
+    ),
+    index("github_installations_user_id_idx").on(table.userId),
   ],
 );
 
@@ -297,8 +345,12 @@ export type Account = typeof account.$inferSelect;
 export type Verification = typeof verification.$inferSelect;
 export type UserCredential = typeof userCredentials.$inferSelect;
 export type NewUserCredential = typeof userCredentials.$inferInsert;
+export type UserAiPreference = typeof userAiPreferences.$inferSelect;
+export type NewUserAiPreference = typeof userAiPreferences.$inferInsert;
 export type Repository = typeof repositories.$inferSelect;
 export type NewRepository = typeof repositories.$inferInsert;
+export type GithubInstallation = typeof githubInstallations.$inferSelect;
+export type NewGithubInstallation = typeof githubInstallations.$inferInsert;
 export type CodeChunk = typeof codeChunks.$inferSelect;
 export type NewCodeChunk = typeof codeChunks.$inferInsert;
 export type PrReview = typeof prReviews.$inferSelect;

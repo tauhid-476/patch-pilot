@@ -1,13 +1,17 @@
 import {
   CREDENTIAL_PROVIDERS,
+  LLM_PROVIDERS,
   type CredentialProvider,
+  type LlmProvider,
 } from "./types";
 
 export {
   CREDENTIAL_PROVIDERS,
   CREDENTIAL_STATUSES,
+  LLM_PROVIDERS,
   type CredentialProvider,
   type CredentialStatus,
+  type LlmProvider,
 } from "./types";
 
 export type ProviderDefinition = {
@@ -18,6 +22,60 @@ export type ProviderDefinition = {
   placeholder: string;
   /** Platform-wide fallback used by Demo Mode when the user has no key. */
   platformEnvKey: string;
+};
+
+export type LlmModelOption = {
+  id: string;
+  label: string;
+  note: string;
+};
+
+export const EMBEDDING_MODEL_SPEC = {
+  provider: "OpenAI",
+  model: "text-embedding-3-small",
+  dimensions: 1536,
+} as const;
+
+export const LLM_MODELS_BY_PROVIDER: Record<
+  LlmProvider,
+  readonly LlmModelOption[]
+> = {
+  openai: [
+    { id: "gpt-4.1", label: "GPT-4.1", note: "Recommended · balanced" },
+    { id: "gpt-4.1-mini", label: "GPT-4.1 Mini", note: "Fast · low cost" },
+    { id: "gpt-4o", label: "GPT-4o", note: "General tool-calling" },
+    { id: "o4-mini", label: "o4-mini", note: "Reasoning" },
+  ],
+  anthropic: [
+    {
+      id: "claude-sonnet-4-6",
+      label: "Claude Sonnet 4.6",
+      note: "Recommended · balanced",
+    },
+    {
+      id: "claude-opus-4-6",
+      label: "Claude Opus 4.6",
+      note: "Deepest analysis",
+    },
+    {
+      id: "claude-haiku-4-5",
+      label: "Claude Haiku 4.5",
+      note: "Fast · low cost",
+    },
+  ],
+  google: [
+    {
+      id: "gemini-3.6-flash",
+      label: "Gemini 3.6 Flash",
+      note: "Recommended · fast",
+    },
+    { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", note: "Deep reasoning" },
+    {
+      id: "gemini-2.5-flash",
+      label: "Gemini 2.5 Flash",
+      note: "Low-cost fallback",
+    },
+  ],
 };
 
 export const PROVIDER_CATALOG: Record<CredentialProvider, ProviderDefinition> = {
@@ -69,6 +127,33 @@ export function isCredentialProvider(
   return (
     typeof value === "string" &&
     (CREDENTIAL_PROVIDERS as readonly string[]).includes(value)
+  );
+}
+
+export function isLlmProvider(value: unknown): value is LlmProvider {
+  return (
+    typeof value === "string" &&
+    (LLM_PROVIDERS as readonly string[]).includes(value)
+  );
+}
+
+export function getModelsForProvider(
+  provider: LlmProvider,
+): readonly LlmModelOption[] {
+  return LLM_MODELS_BY_PROVIDER[provider];
+}
+
+export function getDefaultModelForProvider(provider: LlmProvider): string {
+  return LLM_MODELS_BY_PROVIDER[provider][0]!.id;
+}
+
+export function isValidModelForProvider(
+  provider: LlmProvider,
+  model: unknown,
+): model is string {
+  return (
+    typeof model === "string" &&
+    LLM_MODELS_BY_PROVIDER[provider].some((entry) => entry.id === model)
   );
 }
 

@@ -1,3 +1,7 @@
+export const LLM_PROVIDERS = ["openai", "anthropic", "google"] as const;
+
+export type LlmProvider = (typeof LLM_PROVIDERS)[number];
+
 export const CREDENTIAL_PROVIDERS = [
   "openai",
   "anthropic",

@@ -178,6 +178,23 @@ export async function deleteCredential(
   return repo.remove(userId, provider);
 }
 
+/**
+ * Copies the user's stored OpenAI key into the `embeddings` vault slot on the
+ * server so plaintext never leaves the backend.
+ */
+export async function reuseOpenAiKeyForEmbeddings(
+  repo: CredentialRepository,
+  userId: string,
+  options: MasterKeyOptions = {},
+): Promise<PublicCredential> {
+  const openaiKey = await getCredentialSecret(repo, userId, "openai", options);
+  if (!openaiKey) {
+    throw new CredentialNotFoundError("openai");
+  }
+
+  return saveCredential(repo, userId, "embeddings", openaiKey, options);
+}
+
 export type TestCredentialDeps = ValidateCredentialDeps & MasterKeyOptions;
 
 /**

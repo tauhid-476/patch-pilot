@@ -3,6 +3,12 @@ import { AlertCircle, KeyRound, Shield, SlidersHorizontal } from "lucide-react";
 import { SectionLabel } from "@/components/brand/blueprint";
 import { CredentialVault } from "@/components/settings/credential-vault";
 import { logCredentialEvent } from "@/lib/credentials/log";
+import { getAiPreferencesRepository } from "@/lib/credentials/preferences-repository";
+import {
+  defaultAiPreferences,
+  getAiPreferences,
+  type PublicAiPreferences,
+} from "@/lib/credentials/preferences-service";
 import { getCredentialRepository } from "@/lib/credentials/repository";
 import {
   isCredentialVaultConfigured,
@@ -43,13 +49,14 @@ export default async function SettingsPage() {
   const session = await requireServerSession();
 
   let credentials: PublicCredential[] = [];
+  let preferences: PublicAiPreferences = defaultAiPreferences();
   let loadError: string | null = null;
 
   try {
-    credentials = await listCredentials(
-      getCredentialRepository(),
-      session.user.id,
-    );
+    [credentials, preferences] = await Promise.all([
+      listCredentials(getCredentialRepository(), session.user.id),
+      getAiPreferences(getAiPreferencesRepository(), session.user.id),
+    ]);
   } catch {
     logCredentialEvent("credentials.settings_load_failed");
     loadError =
@@ -121,6 +128,7 @@ export default async function SettingsPage() {
 
           <CredentialVault
             initialCredentials={credentials}
+            initialPreferences={preferences}
             vaultConfigured={isCredentialVaultConfigured()}
           />
         </section>

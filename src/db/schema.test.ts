@@ -3,11 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
   account,
   codeChunks,
+  githubInstallations,
   prReviews,
   repositories,
   reviewFindings,
   session,
   user,
+  userAiPreferences,
   userCredentials,
   verification,
 } from "./schema";
@@ -35,6 +37,7 @@ describe("database schema", () => {
       expect.arrayContaining([
         "id",
         "user_id",
+        "installation_id",
         "github_repo_id",
         "owner",
         "name",
@@ -44,6 +47,32 @@ describe("database schema", () => {
         "created_at",
       ]),
     );
+  });
+
+  it("tracks GitHub App installations per user with cascade delete", () => {
+    const config = getTableConfig(githubInstallations);
+
+    expect(config.name).toBe("github_installations");
+    expect(columnNames(githubInstallations)).toEqual(
+      expect.arrayContaining([
+        "id",
+        "user_id",
+        "installation_id",
+        "account_login",
+        "account_type",
+        "repository_selection",
+        "created_at",
+        "updated_at",
+      ]),
+    );
+
+    expect(config.foreignKeys[0]?.onDelete).toBe("cascade");
+
+    const uniqueIndex = config.indexes.find(
+      (entry) =>
+        entry.config.name === "github_installations_user_installation_unique",
+    );
+    expect(uniqueIndex?.config.unique).toBe(true);
   });
 
   it("stores code chunk embeddings as vector(1536) with a generated tsvector", () => {
@@ -143,6 +172,23 @@ describe("database schema", () => {
       (entry) => entry.config.name === "user_credentials_user_provider_unique",
     );
     expect(uniqueIndex?.config.unique).toBe(true);
+  });
+
+  it("stores active LLM provider and model preferences per user", () => {
+    const config = getTableConfig(userAiPreferences);
+
+    expect(config.name).toBe("user_ai_preferences");
+    expect(columnNames(userAiPreferences)).toEqual(
+      expect.arrayContaining([
+        "id",
+        "user_id",
+        "llm_provider",
+        "llm_model",
+        "created_at",
+        "updated_at",
+      ]),
+    );
+    expect(config.foreignKeys[0]?.onDelete).toBe("cascade");
   });
 
   it("defines Better-Auth tables with user cascade relations", () => {
