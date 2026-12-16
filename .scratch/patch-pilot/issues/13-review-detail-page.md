@@ -4,12 +4,12 @@
 
 **Blocked by:** 11 (Verified fix loop), 12 (Post review comment to GitHub)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **TDD:** light
 
-- [ ] Detail page shows the ordered execution timeline with statuses
-- [ ] Side-by-side diff viewer renders the verified patch
-- [ ] Raw sandbox logs are viewable (and redacted)
-- [ ] Metrics bar shows latency, tokens, cost, and sandbox runtime
-- [ ] Empty/in-progress/failed states render sensibly
+- [x] Detail page shows the ordered execution timeline with statuses
+- [x] Side-by-side diff viewer renders the verified patch
+- [x] Raw sandbox logs are viewable (and redacted)
+- [x] Metrics bar shows latency, tokens, cost, and sandbox runtime
+- [x] Empty/in-progress/failed states render sensibly
