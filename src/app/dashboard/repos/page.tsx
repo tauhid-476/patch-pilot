@@ -11,6 +11,11 @@ import {
   verifyPendingInstallCookie,
 } from "@/lib/github/install-state";
 import { logGitHubEvent } from "@/lib/github/log";
+import { getChunkStore } from "@/lib/indexing/repository";
+import {
+  getRepositoryChunks,
+  type RepoChunksResponse,
+} from "@/lib/indexing/service";
 import { getRepoStore } from "@/lib/repos/repository";
 import {
   InstallationAccessError,
@@ -203,6 +208,31 @@ export default async function ReposPage({
     }
   }
 
+  const initialBrowserRepo =
+    repositories.find((repo) => repo.chunkCount > 0) ?? repositories[0] ?? null;
+
+  let initialChunks: RepoChunksResponse | null = null;
+  if (initialBrowserRepo && !loadError) {
+    try {
+      initialChunks = await getRepositoryChunks(
+        {
+          repoStore: store,
+          chunkStore: getChunkStore(),
+        },
+        {
+          userId: session.user.id,
+          repoId: initialBrowserRepo.id,
+          limit: 30,
+          offset: 0,
+        },
+      );
+    } catch {
+      logGitHubEvent("repos.page_chunks_failed", {
+        repoId: initialBrowserRepo.id,
+      });
+    }
+  }
+
   return (
     <ReposManager
       initialRepositories={repositories}
@@ -210,6 +240,7 @@ export default async function ReposPage({
       initialInstallationId={activeInstallationId}
       initialAccessibleRepos={initialAccessibleRepos}
       initialAccessibleError={initialAccessibleError}
+      initialChunks={initialChunks}
       githubAppConfigured={githubAppConfigured}
       loadError={loadError}
       installBanner={installBanner}

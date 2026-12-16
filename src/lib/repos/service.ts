@@ -31,6 +31,7 @@ export type PublicRepository = {
   defaultBranch: string;
   lastIndexedCommit: string | null;
   status: RepositoryStatus;
+  chunkCount: number;
   createdAt: string;
 };
 
@@ -113,6 +114,7 @@ export function toPublicRepository(record: RepositoryRecord): PublicRepository {
     defaultBranch: record.defaultBranch,
     lastIndexedCommit: record.lastIndexedCommit,
     status: record.status,
+    chunkCount: record.chunkCount ?? 0,
     createdAt: record.createdAt.toISOString(),
   };
 }

@@ -1,7 +1,8 @@
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { getDb, type Database } from "@/db";
 import {
   account,
+  codeChunks,
   githubInstallations,
   repositories,
   type RepositoryStatus,
@@ -35,6 +36,7 @@ export type RepositoryRecord = {
   defaultBranch: string;
   lastIndexedCommit: string | null;
   status: RepositoryStatus;
+  chunkCount: number;
   createdAt: Date;
 };
 
@@ -97,6 +99,40 @@ const repositoryColumns = {
   status: repositories.status,
   createdAt: repositories.createdAt,
 };
+
+type RawRepositoryRow = Omit<RepositoryRecord, "chunkCount">;
+
+async function attachChunkCounts(
+  db: Database,
+  rows: RawRepositoryRow[],
+): Promise<RepositoryRecord[]> {
+  if (rows.length === 0) {
+    return [];
+  }
+
+  const countRows = await db
+    .select({
+      repoId: codeChunks.repoId,
+      total: count(),
+    })
+    .from(codeChunks)
+    .where(
+      inArray(
+        codeChunks.repoId,
+        rows.map((row) => row.id),
+      ),
+    )
+    .groupBy(codeChunks.repoId);
+
+  const countMap = new Map(
+    countRows.map((entry) => [entry.repoId, Number(entry.total)]),
+  );
+
+  return rows.map((row) => ({
+    ...row,
+    chunkCount: countMap.get(row.id) ?? 0,
+  }));
+}
 
 export function createDrizzleRepoStore(db: Database): RepoStore {
   return {
@@ -186,11 +222,13 @@ export function createDrizzleRepoStore(db: Database): RepoStore {
     },
 
     async listRepositories(userId) {
-      return db
+      const rows = await db
         .select(repositoryColumns)
         .from(repositories)
         .where(eq(repositories.userId, userId))
         .orderBy(desc(repositories.createdAt));
+
+      return attachChunkCounts(db, rows);
     },
 
     async countRepositories(userId) {
@@ -211,7 +249,9 @@ export function createDrizzleRepoStore(db: Database): RepoStore {
         )
         .limit(1);
 
-      return record ?? null;
+      if (!record) return null;
+      const [withCount] = await attachChunkCounts(db, [record]);
+      return withCount ?? null;
     },
 
     async findRepositoryByOwnerName(owner, name) {
@@ -223,7 +263,9 @@ export function createDrizzleRepoStore(db: Database): RepoStore {
         )
         .limit(1);
 
-      return record ?? null;
+      if (!record) return null;
+      const [withCount] = await attachChunkCounts(db, [record]);
+      return withCount ?? null;
     },
 
     async createRepository(input) {
@@ -244,7 +286,7 @@ export function createDrizzleRepoStore(db: Database): RepoStore {
         throw new Error("Failed to connect repository");
       }
 
-      return record;
+      return { ...record, chunkCount: 0 };
     },
 
     async deleteRepository(userId, repoId) {

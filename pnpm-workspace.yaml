@@ -1,4 +1,7 @@
 allowBuilds:
   esbuild: true
   sharp: false
+  tree-sitter-javascript: false
+  tree-sitter-python: false
+  tree-sitter-typescript: false
   unrs-resolver: false

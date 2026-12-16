@@ -1,13 +1,19 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GitHubApiError } from "@/lib/github/client";
 
-const { getServerSession, getGitHubAppClient, getRepoStore } = vi.hoisted(
-  () => ({
-    getServerSession: vi.fn(),
-    getGitHubAppClient: vi.fn(),
-    getRepoStore: vi.fn(),
-  }),
-);
+const {
+  getServerSession,
+  getGitHubAppClient,
+  getRepoStore,
+  getChunkStore,
+  indexRepository,
+} = vi.hoisted(() => ({
+  getServerSession: vi.fn(),
+  getGitHubAppClient: vi.fn(),
+  getRepoStore: vi.fn(),
+  getChunkStore: vi.fn(),
+  indexRepository: vi.fn(),
+}));
 
 vi.mock("@/lib/session", () => ({ getServerSession }));
 vi.mock("@/lib/github/client", async () => {
@@ -17,6 +23,8 @@ vi.mock("@/lib/github/client", async () => {
   return { ...actual, getGitHubAppClient };
 });
 vi.mock("@/lib/repos/repository", () => ({ getRepoStore }));
+vi.mock("@/lib/indexing/repository", () => ({ getChunkStore }));
+vi.mock("@/lib/indexing/service", () => ({ indexRepository }));
 
 import { GET, POST } from "./route";
 
@@ -46,6 +54,8 @@ describe("/api/repos", () => {
     getServerSession.mockResolvedValue({ user: { id: "user_1" } });
     getGitHubAppClient.mockReset();
     getRepoStore.mockReset();
+    getChunkStore.mockReset();
+    indexRepository.mockReset();
   });
 
   it("requires authentication for GET and POST", async () => {
@@ -88,12 +98,13 @@ describe("/api/repos", () => {
     });
   });
 
-  it("connects a repository and writes a repositories row", async () => {
+  it("connects a repository, indexes its files, and returns indexed metadata", async () => {
     const createRepository = vi.fn(async (input) => ({
       id: "repo-uuid-1",
       ...input,
       lastIndexedCommit: null,
       status: input.status ?? "pending",
+      chunkCount: 0,
       createdAt: new Date("2026-04-01T12:00:00.000Z"),
     }));
 
@@ -129,6 +140,32 @@ describe("/api/repos", () => {
       ]),
     });
 
+    indexRepository.mockResolvedValue({
+      repository: {
+        id: "repo-uuid-1",
+        installationId: 55,
+        githubRepoId: 4201,
+        owner: "octocat",
+        name: "patch-pilot",
+        fullName: "octocat/patch-pilot",
+        defaultBranch: "main",
+        lastIndexedCommit: "sha1234",
+        status: "indexed",
+        chunkCount: 8,
+        createdAt: "2026-04-01T12:00:00.000Z",
+      },
+      summary: {
+        filesTotal: 3,
+        filesProcessed: 3,
+        filesSkipped: 0,
+        filesRemoved: 0,
+        chunksWritten: 8,
+        totalChunks: 8,
+        commitSha: "sha1234",
+        truncated: false,
+      },
+    });
+
     const response = await POST(
       postRequest({ installationId: 55, githubRepoId: 4201 }),
     );
@@ -144,12 +181,71 @@ describe("/api/repos", () => {
       defaultBranch: "main",
       status: "pending",
     });
+    expect(indexRepository).toHaveBeenCalledWith(
+      expect.any(Object),
+      { userId: "user_1", repoId: "repo-uuid-1" },
+    );
     expect(body.repository).toMatchObject({
       owner: "octocat",
       name: "patch-pilot",
       defaultBranch: "main",
-      status: "pending",
+      status: "indexed",
+      chunkCount: 8,
     });
+  });
+
+  it("keeps the repository connected with failed status if initial indexing errors", async () => {
+    getRepoStore.mockReturnValue({
+      findInstallation: vi.fn(async () => ({
+        id: "inst-1",
+        userId: "user_1",
+        installationId: 55,
+        accountLogin: "octocat",
+        accountType: "User",
+        repositorySelection: "all",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })),
+      findRepositoryByOwnerName: vi.fn(async () => null),
+      createRepository: vi.fn(async (input) => ({
+        id: "repo-uuid-2",
+        ...input,
+        lastIndexedCommit: null,
+        status: input.status ?? "pending",
+        chunkCount: 0,
+        createdAt: new Date("2026-04-01T12:00:00.000Z"),
+      })),
+    });
+
+    getGitHubAppClient.mockReturnValue({
+      listInstallationRepositories: vi.fn(async () => [
+        {
+          id: 4201,
+          name: "patch-pilot",
+          fullName: "octocat/patch-pilot",
+          owner: "octocat",
+          defaultBranch: "main",
+          private: false,
+          htmlUrl: "https://github.com/octocat/patch-pilot",
+          description: null,
+          language: "TypeScript",
+          updatedAt: null,
+        },
+      ]),
+    });
+
+    indexRepository.mockRejectedValue(
+      new GitHubApiError("GitHub rate limit reached.", 429),
+    );
+
+    const response = await POST(
+      postRequest({ installationId: 55, githubRepoId: 4201 }),
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(201);
+    expect(body.repository.status).toBe("failed");
+    expect(body.indexingError).toBe("GitHub rate limit reached.");
   });
 
   it("returns 409 when repository is already connected and 502 when Octokit fails", async () => {

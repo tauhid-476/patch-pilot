@@ -95,6 +95,7 @@ describe("database schema", () => {
         "symbol_name",
         "start_line",
         "end_line",
+        "language",
         "content",
         "embedding",
         "fts",

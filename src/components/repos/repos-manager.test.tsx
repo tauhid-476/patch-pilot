@@ -32,6 +32,7 @@ describe("ReposManager", () => {
             defaultBranch: "main",
             lastIndexedCommit: null,
             status: "pending",
+            chunkCount: 0,
             createdAt: "2026-04-01T12:00:00.000Z",
           },
         ]}
@@ -144,5 +145,82 @@ describe("ReposManager", () => {
       "GitHub API rate limit reached. Retry in a moment.",
     );
     expect(octokitErrorHtml).toContain("Retry");
+  });
+
+  it("renders chunk counts and the chunk browser for indexed repositories", () => {
+    const repo = {
+      id: "11111111-1111-4111-8111-111111111111",
+      installationId: 5001,
+      githubRepoId: 4201,
+      owner: "octocat",
+      name: "patch-pilot",
+      fullName: "octocat/patch-pilot",
+      defaultBranch: "main",
+      lastIndexedCommit: "abcdef1234567",
+      status: "indexed" as const,
+      chunkCount: 2,
+      createdAt: "2026-04-01T12:00:00.000Z",
+    };
+
+    const html = renderToStaticMarkup(
+      <ReposManager
+        initialRepositories={[repo]}
+        initialInstallations={[]}
+        initialInstallationId={5001}
+        githubAppConfigured={true}
+        initialChunks={{
+          repository: repo,
+          total: 2,
+          files: [
+            {
+              filePath: "README.md",
+              fileHash: "b".repeat(64),
+              language: "markdown",
+              chunkCount: 1,
+            },
+            {
+              filePath: "src/math.ts",
+              fileHash: "a".repeat(64),
+              language: "typescript",
+              chunkCount: 1,
+            },
+          ],
+          chunks: [
+            {
+              id: "chunk-1",
+              repoId: repo.id,
+              filePath: "src/math.ts",
+              fileHash: "a".repeat(64),
+              symbolName: "addNumbers",
+              startLine: 10,
+              endLine: 12,
+              language: "typescript",
+              content: "export function addNumbers(a: number, b: number) {\n  return a + b;\n}",
+            },
+            {
+              id: "chunk-2",
+              repoId: repo.id,
+              filePath: "README.md",
+              fileHash: "b".repeat(64),
+              symbolName: null,
+              startLine: 1,
+              endLine: 3,
+              language: "markdown",
+              content: "# PatchPilot\n\nAST chunk browser test.",
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(html).toContain("2 chunks");
+    expect(html).toContain("Chunk Browser");
+    expect(html).toContain("addNumbers");
+    expect(html).toContain("src/math.ts");
+    expect(html).toContain("L10–L12");
+    expect(html).toContain("typescript");
+    expect(html).toContain("aaaaaaaa");
+    expect(html).toContain("line window");
+    expect(html).toContain("README.md");
   });
 });

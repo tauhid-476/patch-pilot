@@ -1,0 +1,1 @@
+ALTER TABLE "code_chunks" ADD COLUMN "language" text DEFAULT 'text' NOT NULL;

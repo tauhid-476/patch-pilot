@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   AlertCircle,
+  Braces,
   CheckCircle2,
   CircleDashed,
   ExternalLink,
@@ -17,6 +18,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { CornerMarks, SectionLabel } from "@/components/brand/blueprint";
+import { ChunkBrowser } from "@/components/repos/chunk-browser";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -64,6 +66,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { RepositoryStatus } from "@/db/schema";
+import type { RepoChunksResponse } from "@/lib/indexing/service";
 import type {
   AccessibleRepository,
   PublicInstallation,
@@ -83,6 +86,7 @@ export type ReposManagerProps = {
   initialInstallationId: number | null;
   initialAccessibleRepos?: AccessibleRepository[];
   initialAccessibleError?: string | null;
+  initialChunks?: RepoChunksResponse | null;
   githubAppConfigured: boolean;
   loadError?: string | null;
   installBanner?: InstallBanner | null;
@@ -167,6 +171,7 @@ export function ReposManager({
   initialInstallationId,
   initialAccessibleRepos = [],
   initialAccessibleError = null,
+  initialChunks = null,
   githubAppConfigured,
   loadError = null,
   installBanner = null,
@@ -190,6 +195,16 @@ export function ReposManager({
   const [loadingAccessible, setLoadingAccessible] = useState(false);
   const [syncingInstallations, setSyncingInstallations] = useState(false);
   const [connectingRepoId, setConnectingRepoId] = useState<number | null>(null);
+  const [indexingRepoId, setIndexingRepoId] = useState<string | null>(null);
+  const [selectedBrowserRepoId, setSelectedBrowserRepoId] = useState<
+    string | null
+  >(
+    initialChunks?.repository.id ??
+      initialRepositories.find((repo) => repo.chunkCount > 0)?.id ??
+      initialRepositories[0]?.id ??
+      null,
+  );
+  const [chunkRefreshKey, setChunkRefreshKey] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const [filterQuery, setFilterQuery] = useState("");
   const [disconnectTarget, setDisconnectTarget] =
@@ -301,16 +316,16 @@ export function ReposManager({
     setActionError(null);
 
     try {
-      const data = await fetchJson<{ repository: PublicRepository }>(
-        "/api/repos",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            installationId: selectedInstallationId,
-            githubRepoId: repo.id,
-          }),
-        },
-      );
+      const data = await fetchJson<{
+        repository: PublicRepository;
+        indexingError?: string;
+      }>("/api/repos", {
+        method: "POST",
+        body: JSON.stringify({
+          installationId: selectedInstallationId,
+          githubRepoId: repo.id,
+        }),
+      });
 
       setRepositories((prev) => [
         data.repository,
@@ -327,6 +342,11 @@ export function ReposManager({
             : item,
         ),
       );
+      setSelectedBrowserRepoId(data.repository.id);
+      setChunkRefreshKey((k) => k + 1);
+      if (data.indexingError) {
+        setActionError(data.indexingError);
+      }
     } catch (error) {
       setActionError(
         error instanceof Error
@@ -335,6 +355,43 @@ export function ReposManager({
       );
     } finally {
       setConnectingRepoId(null);
+    }
+  }
+
+  async function handleIndexRepo(repo: PublicRepository) {
+    if (indexingRepoId) return;
+    setIndexingRepoId(repo.id);
+    setActionError(null);
+
+    try {
+      const data = await fetchJson<{ repository: PublicRepository }>(
+        `/api/repos/${repo.id}/index`,
+        {
+          method: "POST",
+          body: JSON.stringify({}),
+        },
+      );
+
+      setRepositories((prev) =>
+        prev.map((item) =>
+          item.id === data.repository.id ? data.repository : item,
+        ),
+      );
+      setSelectedBrowserRepoId(data.repository.id);
+      setChunkRefreshKey((k) => k + 1);
+    } catch (error) {
+      setRepositories((prev) =>
+        prev.map((item) =>
+          item.id === repo.id ? { ...item, status: "failed" } : item,
+        ),
+      );
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : `Could not index ${repo.fullName}.`,
+      );
+    } finally {
+      setIndexingRepoId(null);
     }
   }
 
@@ -349,7 +406,13 @@ export function ReposManager({
         method: "DELETE",
       });
 
-      setRepositories((prev) => prev.filter((item) => item.id !== target.id));
+      setRepositories((prev) => {
+        const next = prev.filter((item) => item.id !== target.id);
+        if (selectedBrowserRepoId === target.id) {
+          setSelectedBrowserRepoId(next[0]?.id ?? null);
+        }
+        return next;
+      });
       setAccessibleRepos((prev) =>
         prev.map((item) =>
           item.id === target.githubRepoId ||
@@ -567,6 +630,9 @@ export function ReposManager({
                     Status
                   </TableHead>
                   <TableHead className="px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-400">
+                    Chunks
+                  </TableHead>
+                  <TableHead className="px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-400">
                     Last indexed
                   </TableHead>
                   <TableHead className="px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-400">
@@ -578,63 +644,131 @@ export function ReposManager({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {repositories.map((repo) => (
-                  <TableRow
-                    key={repo.id}
-                    className="h-12 border-paper/10 hover:bg-ink-850"
-                  >
-                    <TableCell className="px-4 font-medium text-paper-50">
-                      <div className="flex items-center gap-2">
-                        <FolderGit2 className="size-4 shrink-0 text-signal-400" />
-                        <span className="font-mono text-xs">
-                          {repo.owner}/{repo.name}
+                {repositories.map((repo) => {
+                  const isIndexing =
+                    indexingRepoId === repo.id || repo.status === "indexing";
+                  const isBrowserSelected = selectedBrowserRepoId === repo.id;
+                  return (
+                    <TableRow
+                      key={repo.id}
+                      className="h-12 border-paper/10 hover:bg-ink-850"
+                    >
+                      <TableCell className="px-4 font-medium text-paper-50">
+                        <div className="flex items-center gap-2">
+                          <FolderGit2 className="size-4 shrink-0 text-signal-400" />
+                          <span className="font-mono text-xs">
+                            {repo.owner}/{repo.name}
+                          </span>
+                          <a
+                            href={`https://github.com/${repo.owner}/${repo.name}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label={`Open ${repo.owner}/${repo.name} on GitHub`}
+                            className="text-ink-500 transition-colors hover:text-paper-50"
+                          >
+                            <ExternalLink className="size-3.5" />
+                          </a>
+                        </div>
+                      </TableCell>
+                      <TableCell className="px-4">
+                        <span className="inline-flex items-center gap-1.5 font-mono text-xs text-ink-300">
+                          <GitBranch className="size-3 text-ink-500" />
+                          {repo.defaultBranch}
                         </span>
-                        <a
-                          href={`https://github.com/${repo.owner}/${repo.name}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label={`Open ${repo.owner}/${repo.name} on GitHub`}
-                          className="text-ink-500 transition-colors hover:text-paper-50"
+                      </TableCell>
+                      <TableCell className="px-4">
+                        <RepoStatusBadge
+                          status={isIndexing ? "indexing" : repo.status}
+                        />
+                      </TableCell>
+                      <TableCell className="px-4">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBrowserRepoId(repo.id)}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 font-mono text-xs transition-colors hover:text-signal-400",
+                            isBrowserSelected
+                              ? "text-signal-400"
+                              : "text-ink-200",
+                          )}
                         >
-                          <ExternalLink className="size-3.5" />
-                        </a>
-                      </div>
-                    </TableCell>
-                    <TableCell className="px-4">
-                      <span className="inline-flex items-center gap-1.5 font-mono text-xs text-ink-300">
-                        <GitBranch className="size-3 text-ink-500" />
-                        {repo.defaultBranch}
-                      </span>
-                    </TableCell>
-                    <TableCell className="px-4">
-                      <RepoStatusBadge status={repo.status} />
-                    </TableCell>
-                    <TableCell className="px-4 font-mono text-xs text-ink-400">
-                      {repo.lastIndexedCommit
-                        ? repo.lastIndexedCommit.slice(0, 7)
-                        : "Not indexed"}
-                    </TableCell>
-                    <TableCell className="px-4 font-mono text-xs text-ink-400">
-                      {formatUtcTimestamp(repo.createdAt)}
-                    </TableCell>
-                    <TableCell className="px-4 text-right">
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="xs"
-                        onClick={() => setDisconnectTarget(repo)}
-                      >
-                        <Trash2 className="size-3" />
-                        Disconnect
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                          <Braces className="size-3 text-ink-500" />
+                          {repo.chunkCount}{" "}
+                          {repo.chunkCount === 1 ? "chunk" : "chunks"}
+                        </button>
+                      </TableCell>
+                      <TableCell className="px-4 font-mono text-xs text-ink-400">
+                        {repo.lastIndexedCommit
+                          ? repo.lastIndexedCommit.slice(0, 7)
+                          : "Not indexed"}
+                      </TableCell>
+                      <TableCell className="px-4 font-mono text-xs text-ink-400">
+                        {formatUtcTimestamp(repo.createdAt)}
+                      </TableCell>
+                      <TableCell className="px-4 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <Button
+                            type="button"
+                            variant={isBrowserSelected ? "secondary" : "outline"}
+                            size="xs"
+                            onClick={() => setSelectedBrowserRepoId(repo.id)}
+                          >
+                            <Braces className="size-3" />
+                            Inspect
+                          </Button>
+                          {githubAppConfigured ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              disabled={Boolean(indexingRepoId)}
+                              onClick={() => void handleIndexRepo(repo)}
+                            >
+                              <RefreshCw
+                                className={cn(
+                                  "size-3",
+                                  isIndexing && "animate-spin",
+                                )}
+                              />
+                              {isIndexing
+                                ? "Indexing..."
+                                : repo.chunkCount > 0
+                                  ? "Re-index"
+                                  : "Index"}
+                            </Button>
+                          ) : null}
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            size="xs"
+                            onClick={() => setDisconnectTarget(repo)}
+                          >
+                            <Trash2 className="size-3" />
+                            Disconnect
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </div>
         )}
       </section>
+
+      {repositories.length > 0 ? (
+        <ChunkBrowser
+          key={selectedBrowserRepoId ?? "none"}
+          repositories={repositories}
+          selectedRepoId={selectedBrowserRepoId}
+          onSelectRepo={setSelectedBrowserRepoId}
+          onTriggerIndex={handleIndexRepo}
+          indexingRepoId={indexingRepoId}
+          refreshKey={chunkRefreshKey}
+          initialSnapshot={initialChunks}
+        />
+      ) : null}
 
       {/* Add repository modal */}
       <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>

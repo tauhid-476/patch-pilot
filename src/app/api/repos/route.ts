@@ -1,6 +1,8 @@
-import { getGitHubAppClient } from "@/lib/github/client";
+import { GitHubApiError, getGitHubAppClient } from "@/lib/github/client";
 import { isGitHubAppConfigured } from "@/lib/github/config";
 import { logGitHubEvent } from "@/lib/github/log";
+import { getChunkStore } from "@/lib/indexing/repository";
+import { indexRepository } from "@/lib/indexing/service";
 import {
   currentUserId,
   githubAppNotConfiguredResponse,
@@ -52,16 +54,48 @@ export async function POST(request: Request) {
   }
 
   try {
+    const repoStore = getRepoStore();
+    const githubClient = getGitHubAppClient();
     const repository = await connectRepository(
-      getRepoStore(),
-      getGitHubAppClient(),
+      repoStore,
+      githubClient,
       userId,
       {
         installationId: body.installationId,
         githubRepoId: body.githubRepoId,
       },
     );
-    return jsonOk({ repository }, 201);
+
+    try {
+      const indexed = await indexRepository(
+        {
+          repoStore,
+          chunkStore: getChunkStore(),
+          githubClient,
+        },
+        { userId, repoId: repository.id },
+      );
+      return jsonOk(
+        {
+          repository: indexed.repository,
+          indexingSummary: indexed.summary,
+        },
+        201,
+      );
+    } catch (indexError) {
+      logGitHubEvent("repos.initial_index_failed", { repoId: repository.id });
+      const indexingError =
+        indexError instanceof GitHubApiError
+          ? indexError.message
+          : "Repository connected, but initial file indexing failed. Retry from the Repositories page.";
+      return jsonOk(
+        {
+          repository: { ...repository, status: "failed" as const },
+          indexingError,
+        },
+        201,
+      );
+    }
   } catch (error) {
     logGitHubEvent("repos.connect_failed");
     return mapRepoErrorResponse(error, "Could not connect repository.");

@@ -1,0 +1,150 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { appRequestMock, installationRequestMock, getInstallationOctokitMock } =
+  vi.hoisted(() => ({
+    appRequestMock: vi.fn(),
+    installationRequestMock: vi.fn(),
+    getInstallationOctokitMock: vi.fn(),
+  }));
+
+vi.mock("@octokit/app", () => ({
+  App: class MockApp {
+    octokit = { request: appRequestMock };
+    getInstallationOctokit = getInstallationOctokitMock;
+    getInstallationUrl = vi.fn(async () => "https://github.com/apps/test/installations/new");
+  },
+}));
+
+import { createOctokitGitHubClient } from "./client";
+import { computeSha256 } from "../indexing/filter";
+
+describe("createOctokitGitHubClient.fetchRepositoryFiles", () => {
+  beforeEach(() => {
+    appRequestMock.mockReset();
+    installationRequestMock.mockReset();
+    getInstallationOctokitMock.mockReset();
+    getInstallationOctokitMock.mockResolvedValue({
+      request: installationRequestMock,
+    });
+  });
+
+  it("filters ignored paths and binary blobs and computes sha256 per file", async () => {
+    const tsContent = "export function hello() { return 'hi'; }\n";
+    const readmeContent = "# Demo\n\nDocs here.\n";
+    const binaryBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x0d, 0x0a]);
+
+    installationRequestMock.mockImplementation(
+      async (route: string, params: Record<string, unknown>) => {
+        if (route === "GET /repos/{owner}/{repo}/branches/{branch}") {
+          return {
+            data: {
+              commit: {
+                sha: "commit-abc-123",
+                commit: { tree: { sha: "tree-sha-1" } },
+              },
+            },
+          };
+        }
+        if (route === "GET /repos/{owner}/{repo}/git/trees/{tree_sha}") {
+          return {
+            data: {
+              truncated: false,
+              tree: [
+                { path: "node_modules/pkg/index.js", type: "blob", sha: "sha-nm", size: 50 },
+                { path: "dist/out.js", type: "blob", sha: "sha-dist", size: 50 },
+                { path: ".git/HEAD", type: "blob", sha: "sha-git", size: 20 },
+                { path: "pnpm-lock.yaml", type: "blob", sha: "sha-lock", size: 500 },
+                { path: "assets/logo.png", type: "blob", sha: "sha-png", size: 120 },
+                { path: "src/index.ts", type: "blob", sha: "sha-ts", size: tsContent.length },
+                { path: "src/binary.dat", type: "blob", sha: "sha-bin", size: binaryBytes.length },
+                { path: "README.md", type: "blob", sha: "sha-readme", size: readmeContent.length },
+                { path: "src", type: "tree", sha: "sha-dir" },
+              ],
+            },
+          };
+        }
+        if (route === "GET /repos/{owner}/{repo}/git/blobs/{file_sha}") {
+          if (params.file_sha === "sha-ts") {
+            return {
+              data: {
+                encoding: "base64",
+                content: Buffer.from(tsContent, "utf8").toString("base64"),
+              },
+            };
+          }
+          if (params.file_sha === "sha-bin") {
+            return {
+              data: {
+                encoding: "base64",
+                content: binaryBytes.toString("base64"),
+              },
+            };
+          }
+          if (params.file_sha === "sha-readme") {
+            return {
+              data: {
+                encoding: "base64",
+                content: Buffer.from(readmeContent, "utf8").toString("base64"),
+              },
+            };
+          }
+          throw new Error(`Unexpected blob fetch for ${String(params.file_sha)}`);
+        }
+        throw new Error(`Unexpected route ${route}`);
+      },
+    );
+
+    const client = createOctokitGitHubClient({
+      appId: "123",
+      privateKey: "pem",
+    });
+
+    const snapshot = await client.fetchRepositoryFiles({
+      installationId: 5001,
+      owner: "octocat",
+      repo: "demo",
+      branch: "main",
+    });
+
+    expect(snapshot.commitSha).toBe("commit-abc-123");
+    expect(snapshot.truncated).toBe(false);
+    expect(snapshot.files.map((f) => f.path)).toEqual([
+      "README.md",
+      "src/index.ts",
+    ]);
+    expect(snapshot.files[0]).toMatchObject({
+      path: "README.md",
+      content: readmeContent,
+      sha256: computeSha256(readmeContent),
+    });
+    expect(snapshot.files[1]).toMatchObject({
+      path: "src/index.ts",
+      content: tsContent,
+      sha256: computeSha256(tsContent),
+    });
+  });
+
+  it("handles an empty repository gracefully", async () => {
+    installationRequestMock.mockRejectedValue(
+      Object.assign(new Error("Git Repository is empty."), { status: 409 }),
+    );
+
+    const client = createOctokitGitHubClient({
+      appId: "123",
+      privateKey: "pem",
+    });
+
+    const snapshot = await client.fetchRepositoryFiles({
+      installationId: 5001,
+      owner: "octocat",
+      repo: "empty-repo",
+      branch: "main",
+    });
+
+    expect(snapshot).toEqual({
+      commitSha: null,
+      truncated: false,
+      files: [],
+    });
+  });
+});

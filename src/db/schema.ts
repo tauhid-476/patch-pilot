@@ -271,6 +271,7 @@ export const codeChunks = pgTable(
     symbolName: text("symbol_name"),
     startLine: integer("start_line").notNull(),
     endLine: integer("end_line").notNull(),
+    language: text("language").notNull().default("text"),
     content: text("content").notNull(),
     embedding: vector1536("embedding"),
     fts: tsvector("fts").generatedAlwaysAs(

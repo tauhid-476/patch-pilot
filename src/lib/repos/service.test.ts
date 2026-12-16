@@ -113,6 +113,7 @@ function createInMemoryStore(options?: {
         defaultBranch: input.defaultBranch,
         lastIndexedCommit: null,
         status: input.status ?? "pending",
+        chunkCount: 0,
         createdAt: new Date("2026-04-01T12:05:00.000Z"),
       };
       repos.push(created);
@@ -187,6 +188,11 @@ function createMockClient(
       SAMPLE_ORG_INSTALLATION,
     ]),
     listInstallationRepositories: vi.fn(async () => SAMPLE_REPOS),
+    fetchRepositoryFiles: vi.fn(async () => ({
+      commitSha: null,
+      truncated: false,
+      files: [],
+    })),
     ...overrides,
   };
 }

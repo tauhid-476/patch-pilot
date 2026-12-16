@@ -1,9 +1,18 @@
 import { App } from "@octokit/app";
+import {
+  MAX_INDEX_FILES,
+  MAX_INDEX_FILE_BYTES,
+  computeSha256,
+  isBinaryBuffer,
+  normalizeRepoPath,
+  shouldIgnoreFilePath,
+} from "../indexing/filter";
 import { getGitHubAppConfig, type GitHubAppConfig } from "./config";
 import { logGitHubEvent } from "./log";
 
 export const GITHUB_TIMEOUT_MS = 10_000;
 const MAX_PAGINATION_PAGES = 20;
+const BLOB_FETCH_CONCURRENCY = 8;
 
 export type GitHubInstallationDetails = {
   installationId: number;
@@ -27,6 +36,29 @@ export type GitHubAccessibleRepo = {
   updatedAt: string | null;
 };
 
+export type FetchRepositoryFilesParams = {
+  installationId: number;
+  owner: string;
+  repo: string;
+  branch: string;
+  shouldIncludePath?: (path: string) => boolean;
+  maxFiles?: number;
+  maxFileBytes?: number;
+};
+
+export type GitHubRepoFile = {
+  path: string;
+  content: string;
+  sha256: string;
+  size: number;
+};
+
+export type GitHubRepoSnapshot = {
+  commitSha: string | null;
+  truncated: boolean;
+  files: GitHubRepoFile[];
+};
+
 export type GitHubAppClient = {
   getInstallUrl(options?: { state?: string }): Promise<string>;
   getInstallation(installationId: number): Promise<GitHubInstallationDetails>;
@@ -34,6 +66,9 @@ export type GitHubAppClient = {
   listInstallationRepositories(
     installationId: number,
   ): Promise<GitHubAccessibleRepo[]>;
+  fetchRepositoryFiles(
+    params: FetchRepositoryFilesParams,
+  ): Promise<GitHubRepoSnapshot>;
 };
 
 export class GitHubApiError extends Error {
@@ -254,6 +289,146 @@ export function createOctokitGitHubClient(
         return repositories;
       } catch (error) {
         throw toGitHubApiError("list_installation_repositories", error);
+      }
+    },
+
+    async fetchRepositoryFiles(params) {
+      const maxFiles = params.maxFiles ?? MAX_INDEX_FILES;
+      const maxFileBytes = params.maxFileBytes ?? MAX_INDEX_FILE_BYTES;
+      const includePath =
+        params.shouldIncludePath ?? ((filePath: string) => !shouldIgnoreFilePath(filePath));
+
+      try {
+        const installationOctokit =
+          await app.getInstallationOctokit(params.installationId);
+
+        let commitSha: string;
+        let treeSha: string;
+        try {
+          const branchResponse = await installationOctokit.request(
+            "GET /repos/{owner}/{repo}/branches/{branch}",
+            {
+              owner: params.owner,
+              repo: params.repo,
+              branch: params.branch,
+              request: { signal: AbortSignal.timeout(timeoutMs) },
+            },
+          );
+          const branchData = branchResponse.data as {
+            commit?: { sha?: string; commit?: { tree?: { sha?: string } } };
+          };
+          commitSha = branchData.commit?.sha ?? "";
+          treeSha = branchData.commit?.commit?.tree?.sha ?? commitSha;
+          if (!commitSha || !treeSha) {
+            return { commitSha: null, truncated: false, files: [] };
+          }
+        } catch (error) {
+          if (extractStatus(error) === 409) {
+            return { commitSha: null, truncated: false, files: [] };
+          }
+          throw error;
+        }
+
+        const treeResponse = await installationOctokit.request(
+          "GET /repos/{owner}/{repo}/git/trees/{tree_sha}",
+          {
+            owner: params.owner,
+            repo: params.repo,
+            tree_sha: treeSha,
+            recursive: "1",
+            request: { signal: AbortSignal.timeout(timeoutMs) },
+          },
+        );
+        const treeData = treeResponse.data as {
+          truncated?: boolean;
+          tree?: Array<{
+            path?: string;
+            type?: string;
+            sha?: string;
+            size?: number;
+          }>;
+        };
+
+        const candidates = (treeData.tree ?? [])
+          .filter((entry) => {
+            if (entry.type !== "blob" || !entry.path || !entry.sha) {
+              return false;
+            }
+            const size = entry.size ?? 0;
+            if (size <= 0 || size > maxFileBytes) {
+              return false;
+            }
+            return includePath(normalizeRepoPath(entry.path));
+          })
+          .map((entry) => ({
+            path: normalizeRepoPath(entry.path!),
+            sha: entry.sha!,
+          }))
+          .sort((a, b) => a.path.localeCompare(b.path))
+          .slice(0, maxFiles);
+
+        const files: Array<GitHubRepoFile | null> = new Array(
+          candidates.length,
+        ).fill(null);
+        let cursor = 0;
+
+        async function worker() {
+          while (true) {
+            const index = cursor;
+            cursor += 1;
+            if (index >= candidates.length) {
+              return;
+            }
+            const candidate = candidates[index]!;
+            const blobResponse = await installationOctokit.request(
+              "GET /repos/{owner}/{repo}/git/blobs/{file_sha}",
+              {
+                owner: params.owner,
+                repo: params.repo,
+                file_sha: candidate.sha,
+                request: { signal: AbortSignal.timeout(timeoutMs) },
+              },
+            );
+            const blobData = blobResponse.data as {
+              encoding?: string;
+              content?: string;
+            };
+            if (!blobData.content) {
+              continue;
+            }
+            const buffer =
+              blobData.encoding === "base64"
+                ? Buffer.from(blobData.content, "base64")
+                : Buffer.from(blobData.content, "utf8");
+
+            if (
+              buffer.byteLength === 0 ||
+              buffer.byteLength > maxFileBytes ||
+              isBinaryBuffer(buffer)
+            ) {
+              continue;
+            }
+
+            const content = buffer.toString("utf8");
+            files[index] = {
+              path: candidate.path,
+              content,
+              sha256: computeSha256(buffer),
+              size: buffer.byteLength,
+            };
+          }
+        }
+
+        const workerCount = Math.min(BLOB_FETCH_CONCURRENCY, candidates.length);
+        await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+        return {
+          commitSha,
+          truncated: Boolean(treeData.truncated),
+          files: files.filter((file): file is GitHubRepoFile => file !== null),
+        };
+      } catch (error) {
+        throw toGitHubApiError("fetch_repository_files", error);
       }
     },
   };
