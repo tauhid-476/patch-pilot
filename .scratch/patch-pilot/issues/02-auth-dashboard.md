@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Walking skeleton & local dev stack)
 
-**Status:** implemented (pending live Neon + GitHub OAuth smoke test with `.env` credentials)
+**Status:** done
 
 **TDD:** yes
 

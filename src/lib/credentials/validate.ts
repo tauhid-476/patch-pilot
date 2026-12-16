@@ -14,6 +14,9 @@ export type ValidateCredentialDeps = {
 
 const DEFAULT_TIMEOUT_MS = 8_000;
 
+/** Model used for the lightweight Google AI validation request. */
+export const GEMINI_VALIDATION_MODEL = "gemini-3.6-flash";
+
 type ProviderRequest = {
   url: string;
   init: RequestInit;
@@ -44,12 +47,20 @@ function buildRequest(
         },
       };
     case "google":
-      // Keep the key in a header so it never ends up in request logs.
+      // Lightweight token-count request against the configured Gemini model.
+      // Responds in ~130ms without inference spend or thinking latency, and
+      // keeps the key in a header so it never ends up in request logs.
       return {
-        url: "https://generativelanguage.googleapis.com/v1beta/models",
+        url: `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_VALIDATION_MODEL}:countTokens`,
         init: {
-          method: "GET",
-          headers: { "x-goog-api-key": apiKey },
+          method: "POST",
+          headers: {
+            "x-goog-api-key": apiKey,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: "ok" }] }],
+          }),
         },
       };
     case "embeddings":
@@ -126,7 +137,11 @@ export async function validateCredential(
       };
     }
 
-    if (response.status === 401 || response.status === 403) {
+    if (
+      response.status === 401 ||
+      response.status === 403 ||
+      (provider === "google" && response.status === 400)
+    ) {
       return {
         valid: false,
         message: `${definition.label} rejected this key (HTTP ${response.status}).`,

@@ -3,9 +3,10 @@
 Automated codebase reviewer and verified bug-fix agent. See [`SPEC.md`](./SPEC.md)
 for the full product spec.
 
-This repository is currently at **ticket 01: walking skeleton**. The app boots
-against Neon Postgres with pgvector, Drizzle migrations, a database health
-check, shadcn/ui, and Vitest.
+This repository is implemented through **ticket 03: BYOK credentials vault**.
+The app boots against Neon Postgres with pgvector, serves GitHub sign-in and a
+protected dashboard (Better-Auth), and stores per-user provider keys encrypted
+at rest.
 
 ## Stack
 
@@ -35,11 +36,17 @@ neon projects create
 
 # 3. Configure environment
 cp .env.example .env
-# Copy the connection strings from `neon connection-string --pooled` and
-# `neon connection-string` (or Connect in the Neon Console) into
-# DATABASE_URL (pooled) and DATABASE_URL_UNPOOLED (direct).
+# `neon link` already pulled DATABASE_URL (pooled) and DATABASE_URL_UNPOOLED
+# (direct) into `.env`. Fill in the auth and vault sections by hand:
+#
+#   BETTER_AUTH_SECRET          openssl rand -base64 32
+#   CREDENTIALS_ENCRYPTION_KEY  openssl rand -base64 32
+#   GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET
+#     https://github.com/settings/developers -> OAuth Apps -> New OAuth App
+#     Homepage URL:               http://localhost:3000
+#     Authorization callback URL: http://localhost:3000/api/auth/callback/github
 
-# 4. Apply the initial migration (uses the direct connection)
+# 4. Apply the migrations (uses the direct connection)
 pnpm db:migrate
 
 # 5. Start the app (uses the pooled connection)
@@ -49,6 +56,9 @@ pnpm dev
 Then open:
 
 - <http://localhost:3000> — landing page with a live database status card
+- <http://localhost:3000/login> — GitHub sign-in
+- <http://localhost:3000/dashboard> — protected dashboard shell
+- <http://localhost:3000/dashboard/settings> — BYOK credential vault
 - <http://localhost:3000/health> — health page
 - <http://localhost:3000/api/health> — JSON health probe
 

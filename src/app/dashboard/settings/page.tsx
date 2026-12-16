@@ -57,8 +57,8 @@ export default async function SettingsPage() {
   }
 
   return (
-    <div className="space-y-8">
-      <div className="border-b border-paper/10 pb-6">
+    <div className="flex flex-col gap-8 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
+      <div className="shrink-0 border-b border-paper/10 pb-6">
         <SectionLabel className="text-signal-400">Settings</SectionLabel>
         <h1 className="mt-3 text-2xl font-semibold tracking-[-0.03em] text-paper-50 sm:text-3xl">
           Settings
@@ -69,8 +69,11 @@ export default async function SettingsPage() {
         </p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[200px_minmax(0,1fr)]">
-        <aside aria-label="Settings sections">
+      <div className="grid gap-6 lg:min-h-0 lg:flex-1 lg:grid-cols-[200px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+        <aside
+          aria-label="Settings sections"
+          className="lg:min-h-0 lg:overflow-y-auto"
+        >
           <p className="mono-label px-2 text-[9.5px] text-ink-500">
             [ Settings ]
           </p>
@@ -105,7 +108,7 @@ export default async function SettingsPage() {
           </nav>
         </aside>
 
-        <section className="min-w-0">
+        <section className="min-w-0 lg:min-h-0 lg:overflow-y-auto lg:pr-2 lg:pb-2">
           {loadError ? (
             <div
               role="alert"

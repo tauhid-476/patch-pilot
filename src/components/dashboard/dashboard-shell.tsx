@@ -30,9 +30,9 @@ export function DashboardShell({
   const initials = getInitials(user.name, user.email);
 
   return (
-    <div className="flex min-h-dvh flex-1 bg-ink-950 text-paper-50">
+    <div className="flex min-h-dvh flex-1 bg-ink-950 text-paper-50 lg:h-dvh lg:overflow-hidden">
       {/* Sidebar */}
-      <aside className="hidden w-60 shrink-0 flex-col justify-between border-r border-paper/10 bg-ink-900 lg:flex">
+      <aside className="hidden w-60 shrink-0 flex-col justify-between overflow-y-auto border-r border-paper/10 bg-ink-900 lg:flex">
         <div>
           <div className="flex h-14 items-center border-b border-paper/10 px-5">
             <Link
@@ -84,8 +84,8 @@ export function DashboardShell({
       </aside>
 
       {/* Main workspace column */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 items-center justify-between gap-4 border-b border-paper/10 bg-ink-950 px-5 sm:px-6">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-paper/10 bg-ink-950 px-5 sm:px-6">
           <div className="flex items-center gap-3">
             <Link
               href="/dashboard"
@@ -110,7 +110,9 @@ export function DashboardShell({
           </div>
         </header>
 
-        <main className="flex-1 px-5 py-7 sm:px-6 sm:py-8">{children}</main>
+        <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-7 sm:px-6 sm:py-8">
+          {children}
+        </main>
       </div>
     </div>
   );

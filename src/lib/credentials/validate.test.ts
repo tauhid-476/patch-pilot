@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { CREDENTIAL_PROVIDERS } from "./providers";
-import { validateCredential } from "./validate";
+import { validateCredential, GEMINI_VALIDATION_MODEL } from "./validate";
 
 type FetchCall = {
   url: string;
@@ -69,10 +69,26 @@ describe("validateCredential", () => {
 
     expect(result.valid).toBe(true);
     expect(calls[0]?.url).toBe(
-      "https://generativelanguage.googleapis.com/v1beta/models",
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_VALIDATION_MODEL}:countTokens`,
     );
+    expect(calls[0]?.init.method).toBe("POST");
     expect(calls[0]?.url).not.toContain(API_KEY);
     expect(header(calls[0]!.init, "x-goog-api-key")).toBe(API_KEY);
+    expect(String(calls[0]?.init.body)).toContain("contents");
+  });
+
+  it("treats Google HTTP 400 API_KEY_INVALID as a rejected key", async () => {
+    const calls: FetchCall[] = [];
+    const result = await validateCredential("google", API_KEY, {
+      fetchImpl: fakeFetch(
+        calls,
+        () => new Response("API key not valid", { status: 400 }),
+      ),
+    });
+
+    expect(result.valid).toBe(false);
+    expect(result.message).toBe("Google AI rejected this key (HTTP 400).");
+    expect(result.message).not.toContain(API_KEY);
   });
 
   it("checks embeddings with a real lightweight embedding request", async () => {
