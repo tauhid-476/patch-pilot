@@ -30,7 +30,7 @@ export function DashboardShell({
   const initials = getInitials(user.name, user.email);
 
   return (
-    <div className="flex min-h-dvh flex-1 bg-ink-950 text-paper-50 lg:h-dvh lg:overflow-hidden">
+    <div className="flex min-h-dvh flex-1 bg-ink-950 text-paper-50 lg:h-dvh lg:flex-none lg:overflow-hidden">
       {/* Sidebar */}
       <aside className="hidden w-60 shrink-0 flex-col justify-between overflow-y-auto border-r border-paper/10 bg-ink-900 lg:flex">
         <div>
