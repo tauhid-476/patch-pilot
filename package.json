@@ -4,6 +4,10 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:inngest": "npx --yes inngest-cli@latest dev -u http://localhost:3000/api/inngest",
+    "dev:tunnel": "ngrok http 3000 --log=stdout",
+    "dev:all": "concurrently --kill-others-on-fail -n next,inngest -c cyan,green \"INNGEST_DEV=1 next dev\" \"pnpm dev:inngest\"",
+    "dev:live": "concurrently --kill-others-on-fail -n next,inngest,ngrok -c cyan,green,magenta \"INNGEST_DEV=1 next dev\" \"pnpm dev:inngest\" \"pnpm dev:tunnel\"",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -48,6 +52,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "concurrently": "^10.1.0",
     "dotenv": "^18.0.10",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10",

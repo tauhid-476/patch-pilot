@@ -46,6 +46,13 @@ export type FetchRepositoryFilesParams = {
   maxFileBytes?: number;
 };
 
+export type FetchPullRequestDiffParams = {
+  installationId: number;
+  owner: string;
+  repo: string;
+  prNumber: number;
+};
+
 export type GitHubRepoFile = {
   path: string;
   content: string;
@@ -69,6 +76,7 @@ export type GitHubAppClient = {
   fetchRepositoryFiles(
     params: FetchRepositoryFilesParams,
   ): Promise<GitHubRepoSnapshot>;
+  fetchPullRequestDiff(params: FetchPullRequestDiffParams): Promise<string>;
 };
 
 export class GitHubApiError extends Error {
@@ -429,6 +437,30 @@ export function createOctokitGitHubClient(
         };
       } catch (error) {
         throw toGitHubApiError("fetch_repository_files", error);
+      }
+    },
+
+    async fetchPullRequestDiff(params) {
+      try {
+        const installationOctokit = await app.getInstallationOctokit(
+          params.installationId,
+        );
+        const response = await installationOctokit.request(
+          "GET /repos/{owner}/{repo}/pulls/{pull_number}",
+          {
+            owner: params.owner,
+            repo: params.repo,
+            pull_number: params.prNumber,
+            headers: {
+              accept: "application/vnd.github.v3.diff",
+            },
+            request: { signal: AbortSignal.timeout(timeoutMs) },
+          },
+        );
+
+        return typeof response.data === "string" ? response.data : "";
+      } catch (error) {
+        throw toGitHubApiError("fetch_pull_request_diff", error);
       }
     },
   };

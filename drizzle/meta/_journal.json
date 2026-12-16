@@ -57,6 +57,13 @@
       "when": 1797438128414,
       "tag": "0007_old_gorilla_man",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797440608671,
+      "tag": "0008_warm_hulk",
+      "breakpoints": true
     }
   ]
 }

@@ -4,13 +4,13 @@
 
 **Blocked by:** 07 (Webhooks + incremental re-index)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **TDD:** yes
 
-- [ ] `pull_request` opened/synchronize is accepted; other actions ignored
-- [ ] Dedupe by deliveryId + commitSha prevents duplicate reviews
-- [ ] Diff is parsed into files/hunks with line ranges
-- [ ] A `pr_reviews` row is created with pending status
-- [ ] Reviews list page shows the review and its changed files
-- [ ] Tests cover the diff parser on multi-file/multi-hunk diffs
+- [x] `pull_request` opened/synchronize is accepted; other actions ignored
+- [x] Dedupe by deliveryId + commitSha prevents duplicate reviews
+- [x] Diff is parsed into files/hunks with line ranges
+- [x] A `pr_reviews` row is created with pending status
+- [x] Reviews list page shows the review and its changed files
+- [x] Tests cover the diff parser on multi-file/multi-hunk diffs

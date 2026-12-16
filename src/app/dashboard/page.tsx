@@ -7,6 +7,7 @@ import { getCredentialRepository } from "@/lib/credentials/repository";
 import { listCredentials } from "@/lib/credentials/service";
 import { logGitHubEvent } from "@/lib/github/log";
 import { getRepoStore } from "@/lib/repos/repository";
+import { getReviewStore } from "@/lib/reviews/repository";
 import { requireServerSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ export const metadata: Metadata = {
 
 export default async function DashboardPage() {
   const session = await requireServerSession();
-  const [credentials, repoCount] = await Promise.all([
+  const [credentials, repoCount, reviewCount] = await Promise.all([
     listCredentials(getCredentialRepository(), session.user.id).catch(() => {
       logCredentialEvent("credentials.dashboard_count_failed");
       return [];
@@ -29,11 +30,17 @@ export default async function DashboardPage() {
         logGitHubEvent("repos.dashboard_count_failed");
         return 0;
       }),
+    getReviewStore()
+      .countReviewsByUser(session.user.id)
+      .catch(() => {
+        logGitHubEvent("reviews.dashboard_count_failed");
+        return 0;
+      }),
   ]);
 
   const metrics = [
     { label: "Connected repos", value: String(repoCount) },
-    { label: "Reviews run", value: "0" },
+    { label: "Reviews run", value: String(reviewCount) },
     { label: "Verified fixes", value: "0" },
     { label: "BYOK keys", value: String(credentials.length) },
   ];
@@ -83,8 +90,7 @@ export default async function DashboardPage() {
         ))}
       </section>
 
-      {/* Upcoming vertical slice cards */}
-      <section className="grid gap-5 md:grid-cols-2">
+      <section className="grid gap-5 md:grid-cols-3">
         <Link
           href="/dashboard/settings"
           className="group border border-paper/10 bg-ink-900 p-6 transition-colors hover:border-signal-400/40"
@@ -127,6 +133,29 @@ export default async function DashboardPage() {
           </p>
           <span className="mt-4 inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-signal-400">
             {repoCount > 0 ? "Manage repositories" : "Connect a repository"}
+            <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+          </span>
+        </Link>
+
+        <Link
+          href="/dashboard/reviews"
+          className="group border border-paper/10 bg-ink-900 p-6 transition-colors hover:border-signal-400/40"
+        >
+          <p className="mono-label text-[10px] text-signal-400">
+            [ Reviews ]
+          </p>
+          <h2 className="mt-3 text-lg font-medium tracking-[-0.02em] text-paper-50">
+            Pull Request Reviews
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed text-ink-400">
+            {reviewCount > 0
+              ? `${reviewCount} ${
+                  reviewCount === 1 ? "PR review" : "PR reviews"
+                } recorded with parsed diffs and changed file hunks.`
+              : "Inspect incoming pull request webhooks, changed files, and parsed diff hunks."}
+          </p>
+          <span className="mt-4 inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-signal-400">
+            {reviewCount > 0 ? "View reviews" : "Open reviews"}
             <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
           </span>
         </Link>

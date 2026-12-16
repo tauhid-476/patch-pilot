@@ -5,6 +5,7 @@ import {
   customType,
   index,
   integer,
+  jsonb,
   numeric,
   pgTable,
   text,
@@ -18,6 +19,7 @@ import type {
   EmbeddingProvider,
   LlmProvider,
 } from "../lib/credentials/types";
+import type { ParsedDiffFile } from "../lib/reviews/diff-parser";
 
 /**
  * pgvector column. Embeddings are stored as a Postgres `vector(1536)` and
@@ -309,6 +311,14 @@ export const prReviews = pgTable(
     prNumber: integer("pr_number").notNull(),
     prTitle: text("pr_title").notNull(),
     commitSha: text("commit_sha").notNull(),
+    deliveryId: text("delivery_id"),
+    baseBranch: text("base_branch"),
+    headBranch: text("head_branch"),
+    prUrl: text("pr_url"),
+    changedFiles: jsonb("changed_files")
+      .$type<ParsedDiffFile[]>()
+      .notNull()
+      .default([]),
     status: text("status").$type<ReviewStatus>().notNull().default("pending"),
     totalTokens: integer("total_tokens"),
     estimatedCostUsd: numeric("estimated_cost_usd", {

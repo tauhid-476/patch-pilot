@@ -148,3 +148,62 @@ describe("createOctokitGitHubClient.fetchRepositoryFiles", () => {
     });
   });
 });
+
+describe("createOctokitGitHubClient.fetchPullRequestDiff", () => {
+  beforeEach(() => {
+    appRequestMock.mockReset();
+    installationRequestMock.mockReset();
+    getInstallationOctokitMock.mockReset();
+    getInstallationOctokitMock.mockResolvedValue({
+      request: installationRequestMock,
+    });
+  });
+
+  it("fetches the raw unified diff using the GitHub diff media type", async () => {
+    const sampleDiff = "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-a\n+b\n";
+    installationRequestMock.mockResolvedValue({ data: sampleDiff });
+
+    const client = createOctokitGitHubClient({
+      appId: "123",
+      privateKey: "pem",
+    });
+
+    const diff = await client.fetchPullRequestDiff({
+      installationId: 5001,
+      owner: "octocat",
+      repo: "demo",
+      prNumber: 42,
+    });
+
+    expect(diff).toBe(sampleDiff);
+    expect(installationRequestMock).toHaveBeenCalledWith(
+      "GET /repos/{owner}/{repo}/pulls/{pull_number}",
+      expect.objectContaining({
+        owner: "octocat",
+        repo: "demo",
+        pull_number: 42,
+        headers: { accept: "application/vnd.github.v3.diff" },
+      }),
+    );
+  });
+
+  it("maps 404 PR errors to GitHubApiError", async () => {
+    installationRequestMock.mockRejectedValue(
+      Object.assign(new Error("Not Found"), { status: 404 }),
+    );
+
+    const client = createOctokitGitHubClient({
+      appId: "123",
+      privateKey: "pem",
+    });
+
+    await expect(
+      client.fetchPullRequestDiff({
+        installationId: 5001,
+        owner: "octocat",
+        repo: "demo",
+        prNumber: 999,
+      }),
+    ).rejects.toMatchObject({ name: "GitHubApiError", status: 404 });
+  });
+});

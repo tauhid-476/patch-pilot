@@ -1,8 +1,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { getDb, type Database } from "@/db";
 import { webhookDeliveries } from "@/db/schema";
 import type { RepoStore, RepositoryRecord } from "@/lib/repos/repository";
+import type { ReviewStore } from "@/lib/reviews/repository";
 import { logGitHubEvent } from "./log";
 
 const ZERO_GIT_SHA = "0000000000000000000000000000000000000000";
@@ -24,6 +25,11 @@ export type ClaimDeliveryInput = {
 export type WebhookDeliveryStore = {
   claimDelivery(input: ClaimDeliveryInput): Promise<boolean>;
   releaseDelivery(deliveryId: string): Promise<void>;
+  hasAcceptedPullRequestCommit?(
+    repositoryFullName: string,
+    commitSha: string,
+    excludeDeliveryId?: string,
+  ): Promise<boolean>;
 };
 
 export type EnqueueRepoPushInput = {
@@ -35,6 +41,22 @@ export type EnqueueRepoPushInput = {
   name: string;
   branch: string;
   commitSha: string;
+};
+
+export type EnqueuePullRequestInput = {
+  deliveryId: string;
+  repoId: string;
+  userId: string;
+  installationId: number;
+  owner: string;
+  name: string;
+  prNumber: number;
+  prTitle: string;
+  commitSha: string;
+  baseBranch: string | null;
+  headBranch: string | null;
+  prUrl: string | null;
+  action: "opened" | "synchronize";
 };
 
 export type ParsedPushPayload = {
@@ -49,11 +71,28 @@ export type ParsedPushPayload = {
   fullName: string | null;
 };
 
+export type ParsedPullRequestPayload = {
+  action: string | null;
+  prNumber: number | null;
+  prTitle: string | null;
+  commitSha: string | null;
+  baseBranch: string | null;
+  headBranch: string | null;
+  prUrl: string | null;
+  installationId: number | null;
+  githubRepoId: number | null;
+  owner: string | null;
+  name: string | null;
+  fullName: string | null;
+};
+
 export type HandleGitHubWebhookDeps = {
   webhookSecret: string | null;
   repoStore: RepoStore;
   deliveryStore: WebhookDeliveryStore;
+  reviewStore?: Pick<ReviewStore, "findByRepoPrCommit">;
   enqueueRepoPush: (input: EnqueueRepoPushInput) => Promise<void>;
+  enqueuePullRequestReview?: (input: EnqueuePullRequestInput) => Promise<void>;
 };
 
 export type WebhookHttpResult = {
@@ -139,6 +178,30 @@ export function createDrizzleWebhookDeliveryStore(
         .delete(webhookDeliveries)
         .where(eq(webhookDeliveries.deliveryId, deliveryId));
     },
+
+    async hasAcceptedPullRequestCommit(
+      repositoryFullName,
+      commitSha,
+      excludeDeliveryId,
+    ) {
+      const conditions = [
+        eq(webhookDeliveries.event, "pull_request"),
+        inArray(webhookDeliveries.action, ["opened", "synchronize"]),
+        eq(webhookDeliveries.repositoryFullName, repositoryFullName),
+        eq(webhookDeliveries.commitSha, commitSha),
+      ];
+      if (excludeDeliveryId) {
+        conditions.push(ne(webhookDeliveries.deliveryId, excludeDeliveryId));
+      }
+
+      const [existing] = await db
+        .select({ id: webhookDeliveries.id })
+        .from(webhookDeliveries)
+        .where(and(...conditions))
+        .limit(1);
+
+      return Boolean(existing);
+    },
   };
 }
 
@@ -203,6 +266,44 @@ export function parsePushWebhookPayload(
   };
 }
 
+export function parsePullRequestWebhookPayload(
+  payload: Record<string, unknown>,
+): ParsedPullRequestPayload {
+  const action = asNonEmptyString(payload.action);
+  const prObj = asRecord(payload.pull_request);
+  const headObj = asRecord(prObj?.head);
+  const baseObj = asRecord(prObj?.base);
+  const repoObj = asRecord(payload.repository);
+  const ownerObj = asRecord(repoObj?.owner);
+  const installationObj = asRecord(payload.installation);
+
+  const fullName = asNonEmptyString(repoObj?.full_name);
+  const nameFromFull =
+    fullName && fullName.includes("/") ? fullName.split("/")[1] ?? null : null;
+  const ownerFromFull =
+    fullName && fullName.includes("/") ? fullName.split("/")[0] ?? null : null;
+
+  return {
+    action,
+    prNumber:
+      asPositiveNumber(prObj?.number) ?? asPositiveNumber(payload.number),
+    prTitle: asNonEmptyString(prObj?.title),
+    commitSha:
+      asNonEmptyString(headObj?.sha) ?? asNonEmptyString(payload.after),
+    baseBranch: asNonEmptyString(baseObj?.ref),
+    headBranch: asNonEmptyString(headObj?.ref),
+    prUrl: asNonEmptyString(prObj?.html_url),
+    installationId: asPositiveNumber(installationObj?.id),
+    githubRepoId: asPositiveNumber(repoObj?.id),
+    owner:
+      asNonEmptyString(ownerObj?.login) ??
+      asNonEmptyString(ownerObj?.name) ??
+      ownerFromFull,
+    name: asNonEmptyString(repoObj?.name) ?? nameFromFull,
+    fullName,
+  };
+}
+
 function extractDeliveryMetadata(
   event: string,
   payload: Record<string, unknown>,
@@ -232,7 +333,11 @@ function extractDeliveryMetadata(
 
 async function resolveConnectedRepository(
   repoStore: RepoStore,
-  parsed: ParsedPushPayload,
+  parsed: {
+    githubRepoId: number | null;
+    owner: string | null;
+    name: string | null;
+  },
 ): Promise<RepositoryRecord | null> {
   if (parsed.githubRepoId && repoStore.findRepositoryByGithubId) {
     const byId = await repoStore.findRepositoryByGithubId(parsed.githubRepoId);
@@ -420,6 +525,159 @@ export async function handleGitHubWebhook(
         deliveryId,
         repoId: repo.id,
         commitSha: push.afterSha,
+      },
+    };
+  }
+
+  if (event === "pull_request") {
+    const pr = parsePullRequestWebhookPayload(payload);
+    if (pr.action !== "opened" && pr.action !== "synchronize") {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          status: "ignored",
+          reason: "unsupported_pr_action",
+          action: pr.action,
+          deliveryId,
+        },
+      };
+    }
+
+    if (!pr.prNumber || !pr.commitSha || !pr.prTitle) {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          status: "ignored",
+          reason: "invalid_pull_request_payload",
+          deliveryId,
+        },
+      };
+    }
+
+    const repo = await resolveConnectedRepository(deps.repoStore, pr);
+    if (!repo) {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          status: "ignored",
+          reason: "repository_not_connected",
+          deliveryId,
+        },
+      };
+    }
+
+    const installationId = repo.installationId ?? pr.installationId;
+    if (!installationId) {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          status: "ignored",
+          reason: "missing_installation",
+          deliveryId,
+        },
+      };
+    }
+
+    const repoFullName = pr.fullName ?? `${repo.owner}/${repo.name}`;
+    const existingReview = deps.reviewStore
+      ? await deps.reviewStore.findByRepoPrCommit(
+          repo.id,
+          pr.prNumber,
+          pr.commitSha,
+        )
+      : null;
+
+    const alreadyQueuedCommit =
+      !existingReview && deps.deliveryStore.hasAcceptedPullRequestCommit
+        ? await deps.deliveryStore.hasAcceptedPullRequestCommit(
+            repoFullName,
+            pr.commitSha,
+            deliveryId,
+          )
+        : false;
+
+    if (existingReview || alreadyQueuedCommit) {
+      if (alreadyQueuedCommit) {
+        await deps.deliveryStore.releaseDelivery(deliveryId).catch(() => {});
+      }
+      logGitHubEvent("github.webhook_pr_duplicate_commit", {
+        deliveryId,
+        repoId: repo.id,
+        prNumber: pr.prNumber,
+        commitSha: pr.commitSha,
+      });
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          status: "duplicate",
+          reason: "duplicate_commit",
+          deliveryId,
+          repoId: repo.id,
+          prNumber: pr.prNumber,
+          commitSha: pr.commitSha,
+          ...(existingReview ? { reviewId: existingReview.id } : {}),
+        },
+      };
+    }
+
+    if (!deps.enqueuePullRequestReview) {
+      await deps.deliveryStore.releaseDelivery(deliveryId).catch(() => {});
+      return {
+        status: 500,
+        body: { error: "PR review queue handler is not configured." },
+      };
+    }
+
+    try {
+      await deps.enqueuePullRequestReview({
+        deliveryId,
+        repoId: repo.id,
+        userId: repo.userId,
+        installationId,
+        owner: repo.owner,
+        name: repo.name,
+        prNumber: pr.prNumber,
+        prTitle: pr.prTitle,
+        commitSha: pr.commitSha,
+        baseBranch: pr.baseBranch,
+        headBranch: pr.headBranch,
+        prUrl: pr.prUrl,
+        action: pr.action,
+      });
+    } catch {
+      await deps.deliveryStore.releaseDelivery(deliveryId).catch(() => {});
+      logGitHubEvent("github.webhook_pr_enqueue_failed", {
+        deliveryId,
+        repoId: repo.id,
+        prNumber: pr.prNumber,
+      });
+      return {
+        status: 500,
+        body: { error: "Failed to enqueue PR review job." },
+      };
+    }
+
+    logGitHubEvent("github.webhook_pr_queued", {
+      deliveryId,
+      repoId: repo.id,
+      prNumber: pr.prNumber,
+      action: pr.action,
+    });
+    return {
+      status: 202,
+      body: {
+        ok: true,
+        status: "queued",
+        deliveryId,
+        repoId: repo.id,
+        prNumber: pr.prNumber,
+        commitSha: pr.commitSha,
+        action: pr.action,
       },
     };
   }

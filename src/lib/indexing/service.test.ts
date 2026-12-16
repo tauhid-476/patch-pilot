@@ -314,6 +314,7 @@ function makeGitHubClient(
         size: Buffer.byteLength(f.content, "utf8"),
       })),
     })),
+    fetchPullRequestDiff: vi.fn(async () => ""),
   };
 }
 

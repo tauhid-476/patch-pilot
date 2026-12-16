@@ -4,15 +4,18 @@ import type { RepositoryRecord } from "@/lib/repos/repository";
 
 const {
   getRepoStore,
+  getReviewStore,
   getWebhookDeliveryStore,
   inngestSend,
 } = vi.hoisted(() => ({
   getRepoStore: vi.fn(),
+  getReviewStore: vi.fn(),
   getWebhookDeliveryStore: vi.fn(),
   inngestSend: vi.fn(),
 }));
 
 vi.mock("@/lib/repos/repository", () => ({ getRepoStore }));
+vi.mock("@/lib/reviews/repository", () => ({ getReviewStore }));
 vi.mock("@/lib/github/webhook", async () => {
   const actual = await vi.importActual<typeof import("@/lib/github/webhook")>(
     "@/lib/github/webhook",
@@ -82,6 +85,11 @@ describe("POST /api/webhooks/github", () => {
         id === 4201 ? repo : null,
       ),
       findRepositoryByOwnerName: vi.fn(async () => repo),
+    });
+
+    getReviewStore.mockReset();
+    getReviewStore.mockReturnValue({
+      findByRepoPrCommit: vi.fn(async () => null),
     });
   });
 
@@ -154,6 +162,90 @@ describe("POST /api/webhooks/github", () => {
       ok: true,
       status: "duplicate",
       deliveryId: "del-valid-1",
+    });
+    expect(inngestSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("enqueues github/pull_request.review on pull_request opened and dedupes duplicate commitSha", async () => {
+    const rawBody = JSON.stringify({
+      action: "opened",
+      number: 17,
+      pull_request: {
+        number: 17,
+        title: "Add webhook parser",
+        html_url: "https://github.com/octocat/demo-app/pull/17",
+        head: { sha: "pr-sha-17", ref: "feat/pr-webhook" },
+        base: { ref: "main" },
+      },
+      repository: {
+        id: 4201,
+        name: "demo-app",
+        full_name: "octocat/demo-app",
+        owner: { login: "octocat" },
+      },
+      installation: { id: 5001 },
+    });
+
+    const first = await POST(
+      new Request("http://localhost:3000/api/webhooks/github", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-hub-signature-256": sign(rawBody),
+          "x-github-delivery": "del-pr-route-1",
+          "x-github-event": "pull_request",
+        },
+        body: rawBody,
+      }),
+    );
+
+    expect(first.status).toBe(202);
+    expect(inngestSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "github-pr-22222222-2222-4222-8222-000000000001-17-pr-sha-17",
+        name: "github/pull_request.review",
+        data: {
+          deliveryId: "del-pr-route-1",
+          repoId: "22222222-2222-4222-8222-000000000001",
+          userId: "user_1",
+          installationId: 5001,
+          owner: "octocat",
+          name: "demo-app",
+          prNumber: 17,
+          prTitle: "Add webhook parser",
+          commitSha: "pr-sha-17",
+          baseBranch: "main",
+          headBranch: "feat/pr-webhook",
+          prUrl: "https://github.com/octocat/demo-app/pull/17",
+          action: "opened",
+        },
+      }),
+    );
+
+    getReviewStore.mockReturnValue({
+      findByRepoPrCommit: vi.fn(async () => ({
+        id: "review-existing-1",
+      })),
+    });
+
+    const duplicateCommit = await POST(
+      new Request("http://localhost:3000/api/webhooks/github", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-hub-signature-256": sign(rawBody),
+          "x-github-delivery": "del-pr-route-2",
+          "x-github-event": "pull_request",
+        },
+        body: rawBody,
+      }),
+    );
+    expect(duplicateCommit.status).toBe(200);
+    expect(await duplicateCommit.json()).toMatchObject({
+      ok: true,
+      status: "duplicate",
+      reason: "duplicate_commit",
+      reviewId: "review-existing-1",
     });
     expect(inngestSend).toHaveBeenCalledTimes(1);
   });

@@ -195,6 +195,7 @@ function createMockClient(
       truncated: false,
       files: [],
     })),
+    fetchPullRequestDiff: vi.fn(async () => ""),
     ...overrides,
   };
 }

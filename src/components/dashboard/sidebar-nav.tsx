@@ -8,6 +8,7 @@ import {
   GitPullRequest,
   LayoutDashboard,
   Settings,
+  type LucideIcon,
 } from "lucide-react";
 import {
   SidebarGroup,
@@ -22,7 +23,14 @@ import {
 } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 
-const navItems = [
+type NavItem = {
+  label: string;
+  href: string | null;
+  icon: LucideIcon;
+  badge: string | null;
+};
+
+const navItems: readonly NavItem[] = [
   {
     label: "Overview",
     href: "/dashboard",
@@ -37,9 +45,9 @@ const navItems = [
   },
   {
     label: "Reviews",
-    href: null,
+    href: "/dashboard/reviews",
     icon: GitPullRequest,
-    badge: "T08",
+    badge: null,
   },
   {
     label: "Settings",
@@ -47,7 +55,7 @@ const navItems = [
     icon: Settings,
     badge: null,
   },
-] as const;
+];
 
 export function SidebarNav() {
   const pathname = usePathname();
