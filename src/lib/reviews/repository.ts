@@ -6,6 +6,7 @@ import {
   reviewFindings,
   type FindingCategory,
   type FindingSeverity,
+  type RepositoryStatus,
   type ReviewStatus,
   type VerificationStatus,
 } from "@/db/schema";
@@ -88,6 +89,14 @@ export type ReviewListItem = PrReviewRecord & {
   findingsCount: number;
 };
 
+export type ReviewDetailRecord = PrReviewRecord & {
+  repoOwner: string;
+  repoName: string;
+  repoStatus: RepositoryStatus;
+  repoLastIndexedCommit: string | null;
+  findings: ReviewFindingRecord[];
+};
+
 export type CreatePendingReviewInput = {
   repoId: string;
   prNumber: number;
@@ -108,6 +117,10 @@ export type ListReviewsOptions = {
 
 export type ReviewStore = {
   findById(reviewId: string): Promise<PrReviewRecord | null>;
+  findUserReviewById(
+    userId: string,
+    reviewId: string,
+  ): Promise<ReviewDetailRecord | null>;
   findByRepoPrCommit(
     repoId: string,
     prNumber: number,
@@ -189,6 +202,36 @@ export function createDrizzleReviewStore(db: Database): ReviewStore {
         .limit(1);
 
       return row ? normalizeReviewRow(row) : null;
+    },
+
+    async findUserReviewById(userId, reviewId) {
+      const [row] = await db
+        .select({
+          ...reviewColumns,
+          repoOwner: repositories.owner,
+          repoName: repositories.name,
+          repoStatus: repositories.status,
+          repoLastIndexedCommit: repositories.lastIndexedCommit,
+        })
+        .from(prReviews)
+        .innerJoin(repositories, eq(prReviews.repoId, repositories.id))
+        .where(and(eq(prReviews.id, reviewId), eq(repositories.userId, userId)))
+        .limit(1);
+
+      if (!row) {
+        return null;
+      }
+
+      const findings = await this.listFindingsByReview(row.id);
+
+      return {
+        ...normalizeReviewRow(row),
+        repoOwner: row.repoOwner,
+        repoName: row.repoName,
+        repoStatus: row.repoStatus,
+        repoLastIndexedCommit: row.repoLastIndexedCommit,
+        findings,
+      };
     },
 
     async findByRepoPrCommit(repoId, prNumber, commitSha) {

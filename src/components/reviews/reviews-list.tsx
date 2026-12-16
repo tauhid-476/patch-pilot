@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
+  ArrowRight,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -43,6 +44,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { ReviewStatus } from "@/db/schema";
+import {
+  formatDuration,
+  formatUsdCost,
+  formatUtcTimestamp,
+} from "@/lib/reviews/detail";
 import type { DiffFileStatus, DiffHunk } from "@/lib/reviews/diff-parser";
 import type { PublicReview } from "@/lib/reviews/service";
 import { cn } from "@/lib/utils";
@@ -105,25 +111,6 @@ const fileStatusConfig: Record<
   },
 };
 
-function formatUtcTimestamp(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-}
-
-function formatDuration(durationMs: number | null): string {
-  if (durationMs === null) return "—";
-  if (durationMs < 1000) return `${durationMs}ms`;
-  return `${(durationMs / 1000).toFixed(1)}s`;
-}
-
-function formatUsdCost(raw: string | null): string | null {
-  if (raw === null) return null;
-  const parsed = Number.parseFloat(raw);
-  if (!Number.isFinite(parsed)) return null;
-  return parsed < 0.01 ? `$${parsed.toFixed(4)}` : `$${parsed.toFixed(2)}`;
-}
-
 function formatHunkRange(hunk: DiffHunk): string {
   if (hunk.addedLineRange) {
     const { start, end } = hunk.addedLineRange;
@@ -166,15 +153,20 @@ function ReviewRowCard({ review }: { review: PublicReview }) {
       <div className="flex flex-col gap-3 px-4 py-4 transition-colors hover:bg-ink-850/60 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge
-              variant="outline"
-              className="h-5 rounded-sm border-paper/15 bg-ink-950 px-1.5 font-mono text-[10px] text-ink-300"
+            <Link
+              href={`/dashboard/reviews/${review.id}`}
+              className="group inline-flex min-w-0 items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-400/60"
             >
-              PR #{review.prNumber}
-            </Badge>
-            <h3 className="truncate text-sm font-medium text-paper-50">
-              {review.prTitle}
-            </h3>
+              <Badge
+                variant="outline"
+                className="h-5 rounded-sm border-paper/15 bg-ink-950 px-1.5 font-mono text-[10px] text-ink-300 transition-colors group-hover:border-signal-400/40 group-hover:text-signal-400"
+              >
+                PR #{review.prNumber}
+              </Badge>
+              <h3 className="truncate text-sm font-medium text-paper-50 transition-colors group-hover:text-signal-400">
+                {review.prTitle}
+              </h3>
+            </Link>
             {review.prUrl ? (
               <a
                 href={review.prUrl}
@@ -238,6 +230,14 @@ function ReviewRowCard({ review }: { review: PublicReview }) {
           <span className="font-mono text-[11px] text-ink-500">
             {formatDuration(review.durationMs)}
           </span>
+
+          <Link
+            href={`/dashboard/reviews/${review.id}`}
+            className={buttonVariants({ variant: "outline", size: "xs" })}
+          >
+            Inspect
+            <ArrowRight className="size-3" />
+          </Link>
         </div>
       </div>
 

@@ -87,6 +87,9 @@ describe("ReviewsList", () => {
     );
 
     expect(html).toContain("Pull Request Reviews");
+    expect(html).toContain(
+      'href="/dashboard/reviews/33333333-3333-4333-8333-000000000001"',
+    );
     expect(html).toContain("PR #42");
     expect(html).toContain("Harden webhook signature verification");
     expect(html).toContain("octocat/demo-app");
