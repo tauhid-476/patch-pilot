@@ -1,14 +1,8 @@
 import Link from "next/link";
-import {
-  Activity,
-  FolderGit2,
-  GitPullRequest,
-  LayoutDashboard,
-  Settings,
-} from "lucide-react";
+import { Activity } from "lucide-react";
 import { BrandLockup } from "@/components/brand/logo";
+import { SidebarNav } from "@/components/dashboard/sidebar-nav";
 import { SignOutButton } from "@/components/dashboard/sign-out-button";
-import { cn } from "@/lib/utils";
 
 type DashboardUser = {
   id: string;
@@ -16,37 +10,6 @@ type DashboardUser = {
   email: string;
   image?: string | null;
 };
-
-const navItems = [
-  {
-    label: "Overview",
-    href: "/dashboard",
-    icon: LayoutDashboard,
-    active: true,
-    badge: null,
-  },
-  {
-    label: "Repositories",
-    href: null,
-    icon: FolderGit2,
-    active: false,
-    badge: "T04",
-  },
-  {
-    label: "Reviews",
-    href: null,
-    icon: GitPullRequest,
-    active: false,
-    badge: "T08",
-  },
-  {
-    label: "Settings",
-    href: null,
-    icon: Settings,
-    active: false,
-    badge: "T03",
-  },
-] as const;
 
 function getInitials(name: string, email: string): string {
   const source = name.trim() || email.trim();
@@ -88,48 +51,7 @@ export function DashboardShell({
             <p className="mono-label px-2 text-[9.5px] text-ink-500">
               [ Workspace ]
             </p>
-            <nav aria-label="Dashboard navigation" className="mt-3 space-y-1">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                if (item.href) {
-                  return (
-                    <Link
-                      key={item.label}
-                      href={item.href}
-                      className={cn(
-                        "relative flex items-center justify-between px-3 py-2 text-sm transition-colors",
-                        item.active
-                          ? "bg-ink-800 font-medium text-paper-50 before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:bg-signal-400"
-                          : "text-ink-400 hover:bg-ink-850 hover:text-paper-50",
-                      )}
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Icon className="size-4 text-signal-400" />
-                        {item.label}
-                      </span>
-                    </Link>
-                  );
-                }
-
-                return (
-                  <div
-                    key={item.label}
-                    aria-disabled="true"
-                    className="flex cursor-not-allowed items-center justify-between px-3 py-2 text-sm text-ink-500"
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Icon className="size-4" />
-                      {item.label}
-                    </span>
-                    {item.badge ? (
-                      <span className="border border-paper/10 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-ink-500">
-                        {item.badge}
-                      </span>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </nav>
+            <SidebarNav />
 
             <div className="mt-6 border-t border-paper/10 pt-5">
               <Link

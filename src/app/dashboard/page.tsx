@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { SectionLabel } from "@/components/brand/blueprint";
+import { logCredentialEvent } from "@/lib/credentials/log";
+import { getCredentialRepository } from "@/lib/credentials/repository";
+import { listCredentials } from "@/lib/credentials/service";
 import { requireServerSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -11,15 +14,22 @@ export const metadata: Metadata = {
   description: "Authenticated PatchPilot engineering workspace.",
 };
 
-const emptyMetrics = [
-  { label: "Connected repos", value: "0" },
-  { label: "Reviews run", value: "0" },
-  { label: "Verified fixes", value: "0" },
-  { label: "BYOK keys", value: "0" },
-];
-
 export default async function DashboardPage() {
   const session = await requireServerSession();
+  const credentials = await listCredentials(
+    getCredentialRepository(),
+    session.user.id,
+  ).catch(() => {
+    logCredentialEvent("credentials.dashboard_count_failed");
+    return [];
+  });
+
+  const metrics = [
+    { label: "Connected repos", value: "0" },
+    { label: "Reviews run", value: "0" },
+    { label: "Verified fixes", value: "0" },
+    { label: "BYOK keys", value: String(credentials.length) },
+  ];
 
   return (
     <div className="space-y-8">
@@ -51,7 +61,7 @@ export default async function DashboardPage() {
         aria-label="Workspace metrics"
         className="grid grid-cols-2 border border-paper/10 bg-ink-900 sm:grid-cols-4 sm:divide-x sm:divide-paper/10"
       >
-        {emptyMetrics.map((metric) => (
+        {metrics.map((metric) => (
           <div
             key={metric.label}
             className="border-b border-paper/10 p-5 sm:border-b-0"
@@ -68,18 +78,28 @@ export default async function DashboardPage() {
 
       {/* Upcoming vertical slice cards */}
       <section className="grid gap-5 md:grid-cols-2">
-        <div className="border border-paper/10 bg-ink-900 p-6">
-          <p className="mono-label text-[10px] text-agent">
-            [ Next · Ticket 03 ]
+        <Link
+          href="/dashboard/settings"
+          className="group border border-paper/10 bg-ink-900 p-6 transition-colors hover:border-signal-400/40"
+        >
+          <p className="mono-label text-[10px] text-signal-400">
+            [ Credentials ]
           </p>
           <h2 className="mt-3 text-lg font-medium tracking-[-0.02em] text-paper-50">
             BYOK Credentials Vault
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-ink-400">
-            Store encrypted LLM, embeddings, and E2B sandbox keys with live
-            connection validation.
+            {credentials.length > 0
+              ? `${credentials.length} provider ${
+                  credentials.length === 1 ? "key" : "keys"
+                } stored and encrypted. Validate or replace them any time.`
+              : "Store encrypted LLM, embeddings, and E2B sandbox keys with live connection validation."}
           </p>
-        </div>
+          <span className="mt-4 inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-signal-400">
+            {credentials.length > 0 ? "Manage credentials" : "Add a key"}
+            <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+          </span>
+        </Link>
 
         <div className="border border-paper/10 bg-ink-900 p-6">
           <p className="mono-label text-[10px] text-signal-400">

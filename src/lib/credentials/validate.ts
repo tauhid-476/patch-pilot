@@ -1,0 +1,164 @@
+import { providerDefinition, type CredentialProvider } from "./providers";
+
+export type CredentialValidation = {
+  valid: boolean;
+  message: string;
+  checkedAt: Date;
+};
+
+export type ValidateCredentialDeps = {
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  now?: () => Date;
+};
+
+const DEFAULT_TIMEOUT_MS = 8_000;
+
+type ProviderRequest = {
+  url: string;
+  init: RequestInit;
+};
+
+function buildRequest(
+  provider: CredentialProvider,
+  apiKey: string,
+): ProviderRequest {
+  switch (provider) {
+    case "openai":
+      return {
+        url: "https://api.openai.com/v1/models",
+        init: {
+          method: "GET",
+          headers: { authorization: `Bearer ${apiKey}` },
+        },
+      };
+    case "anthropic":
+      return {
+        url: "https://api.anthropic.com/v1/models",
+        init: {
+          method: "GET",
+          headers: {
+            "x-api-key": apiKey,
+            "anthropic-version": "2023-06-01",
+          },
+        },
+      };
+    case "google":
+      // Keep the key in a header so it never ends up in request logs.
+      return {
+        url: "https://generativelanguage.googleapis.com/v1beta/models",
+        init: {
+          method: "GET",
+          headers: { "x-goog-api-key": apiKey },
+        },
+      };
+    case "embeddings":
+      return {
+        url: "https://api.openai.com/v1/embeddings",
+        init: {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${apiKey}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            model: "text-embedding-3-small",
+            input: "patchpilot-credential-check",
+          }),
+        },
+      };
+    case "e2b":
+      return {
+        url: "https://api.e2b.dev/sandboxes",
+        init: {
+          method: "GET",
+          headers: { "X-API-KEY": apiKey },
+        },
+      };
+  }
+}
+
+/**
+ * Performs a real, lightweight provider call to prove a key works. Responses
+ * are reduced to a status and a safe message: the key, raw response bodies and
+ * network error text are never echoed back.
+ */
+export async function validateCredential(
+  provider: CredentialProvider,
+  apiKey: string,
+  deps: ValidateCredentialDeps = {},
+): Promise<CredentialValidation> {
+  const now = deps.now ?? (() => new Date());
+  const definition = providerDefinition(provider);
+  const trimmed = apiKey.trim();
+
+  if (!trimmed) {
+    return {
+      valid: false,
+      message: `Enter a ${definition.label} key to validate.`,
+      checkedAt: now(),
+    };
+  }
+
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const request = buildRequest(provider, trimmed);
+
+  try {
+    const response = await fetchImpl(request.url, {
+      ...request.init,
+      signal: AbortSignal.timeout(deps.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      cache: "no-store",
+    });
+
+    if (response.ok) {
+      return {
+        valid: true,
+        message: `${definition.label} key is valid.`,
+        checkedAt: now(),
+      };
+    }
+
+    if (response.status === 429) {
+      return {
+        valid: false,
+        message: `${definition.label} is rate limiting requests (HTTP 429), so this key could not be confirmed. Try again shortly.`,
+        checkedAt: now(),
+      };
+    }
+
+    if (response.status === 401 || response.status === 403) {
+      return {
+        valid: false,
+        message: `${definition.label} rejected this key (HTTP ${response.status}).`,
+        checkedAt: now(),
+      };
+    }
+
+    console.warn(
+      JSON.stringify({
+        event: "credential.validation_provider_error",
+        provider,
+        status: response.status,
+      }),
+    );
+
+    return {
+      valid: false,
+      message: `${definition.label} validation failed (HTTP ${response.status}).`,
+      checkedAt: now(),
+    };
+  } catch {
+    console.warn(
+      JSON.stringify({
+        event: "credential.validation_unreachable",
+        provider,
+      }),
+    );
+
+    return {
+      valid: false,
+      message: `Could not reach ${definition.label} to validate this key. Check the key and your network, then retry.`,
+      checkedAt: now(),
+    };
+  }
+}

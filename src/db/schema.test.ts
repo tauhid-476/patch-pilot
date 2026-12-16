@@ -8,6 +8,7 @@ import {
   reviewFindings,
   session,
   user,
+  userCredentials,
   verification,
 } from "./schema";
 
@@ -114,6 +115,34 @@ describe("database schema", () => {
     expect(chunkFk?.onDelete).toBe("cascade");
     expect(reviewFk?.onDelete).toBe("cascade");
     expect(findingFk?.onDelete).toBe("cascade");
+  });
+
+  it("stores encrypted BYOK credentials per user and provider", () => {
+    const config = getTableConfig(userCredentials);
+
+    expect(config.name).toBe("user_credentials");
+    expect(columnNames(userCredentials)).toEqual(
+      expect.arrayContaining([
+        "id",
+        "user_id",
+        "provider",
+        "encrypted_value",
+        "fingerprint",
+        "hint",
+        "status",
+        "last_validated_at",
+        "created_at",
+        "updated_at",
+      ]),
+    );
+
+    const userFk = config.foreignKeys[0];
+    expect(userFk?.onDelete).toBe("cascade");
+
+    const uniqueIndex = config.indexes.find(
+      (entry) => entry.config.name === "user_credentials_user_provider_unique",
+    );
+    expect(uniqueIndex?.config.unique).toBe(true);
   });
 
   it("defines Better-Auth tables with user cascade relations", () => {

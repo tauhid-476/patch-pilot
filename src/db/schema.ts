@@ -12,6 +12,10 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type {
+  CredentialProvider,
+  CredentialStatus,
+} from "../lib/credentials/types";
 
 /**
  * pgvector column. Embeddings are stored as a Postgres `vector(1536)` and
@@ -147,6 +151,38 @@ export const verification = pgTable(
   (table) => [index("verification_identifier_idx").on(table.identifier)],
 );
 
+export const userCredentials = pgTable(
+  "user_credentials",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    provider: text("provider").$type<CredentialProvider>().notNull(),
+    encryptedValue: text("encrypted_value").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    hint: text("hint"),
+    status: text("status")
+      .$type<CredentialStatus>()
+      .notNull()
+      .default("unvalidated"),
+    lastValidatedAt: timestamp("last_validated_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("user_credentials_user_provider_unique").on(
+      table.userId,
+      table.provider,
+    ),
+    index("user_credentials_user_id_idx").on(table.userId),
+  ],
+);
+
 export const repositories = pgTable(
   "repositories",
   {
@@ -259,6 +295,8 @@ export type User = typeof user.$inferSelect;
 export type Session = typeof session.$inferSelect;
 export type Account = typeof account.$inferSelect;
 export type Verification = typeof verification.$inferSelect;
+export type UserCredential = typeof userCredentials.$inferSelect;
+export type NewUserCredential = typeof userCredentials.$inferInsert;
 export type Repository = typeof repositories.$inferSelect;
 export type NewRepository = typeof repositories.$inferInsert;
 export type CodeChunk = typeof codeChunks.$inferSelect;
