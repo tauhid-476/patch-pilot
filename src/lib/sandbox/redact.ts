@@ -3,7 +3,7 @@ const ANSI_ESCAPE_RE = /\u001b\[[0-9;]*[A-Za-z]/g;
 
 const SECRET_PATTERNS: readonly RegExp[] = [
   /x-access-token:[^\s@]+@/gi,
-  /https?:\/\/[^/\s:@]+:[^/\s@]+@/gi,
+  /(?:https?|postgres(?:ql)?):\/\/[^/\s:@]+:[^/\s@]+@/gi,
   /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{12,}\b/g,
   /\bgithub_pat_[A-Za-z0-9_]{16,}\b/g,
   /\be2b_[A-Za-z0-9_-]{12,}\b/g,
@@ -37,7 +37,7 @@ export function redactSecrets(
       if (match.toLowerCase().startsWith("bearer ")) {
         return "Bearer [REDACTED]";
       }
-      if (/^https?:\/\//i.test(match)) {
+      if (/^(?:https?|postgres(?:ql)?):\/\//i.test(match)) {
         const schemeEnd = match.indexOf("://") + 3;
         return `${match.slice(0, schemeEnd)}[REDACTED]@`;
       }

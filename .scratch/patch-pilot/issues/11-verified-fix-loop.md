@@ -4,14 +4,14 @@
 
 **Blocked by:** 09 (AI review agent), 10 (E2B sandbox harness)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **TDD:** partial
 
-- [ ] Only critical/high fixable findings enter the loop
-- [ ] Agent tools readFile/applyPatch/runTests work inside the sandbox
-- [ ] Step cap is enforced (isStepCount(5)) and tool calls run serially
-- [ ] Up to 3 repair attempts occur on failing tests
-- [ ] Result is VERIFIED_PASS with unified diff + logs, or VERIFICATION_FAILED
-- [ ] Sandbox is always torn down; secrets are redacted from logs
-- [ ] Tests mock the agent/tools and cover pass, fail, and retry paths
+- [x] Only critical/high fixable findings enter the loop
+- [x] Agent tools readFile/applyPatch/runTests work inside the sandbox
+- [x] Step cap is enforced (isStepCount(5)) and tool calls run serially
+- [x] Up to 3 repair attempts occur on failing tests
+- [x] Result is VERIFIED_PASS with unified diff + logs, or VERIFICATION_FAILED
+- [x] Sandbox is always torn down; secrets are redacted from logs
+- [x] Tests mock the agent/tools and cover pass, fail, and retry paths

@@ -129,7 +129,7 @@ export type RunReviewAgentResult = {
   llmModel: string;
 };
 
-function createLanguageModel(
+export function createLanguageModel(
   provider: LlmProvider,
   model: string,
   apiKey: string,
@@ -144,7 +144,10 @@ function createLanguageModel(
   }
 }
 
-function isAuthStatusError(provider: LlmProvider, statusCode: number): boolean {
+export function isAuthStatusError(
+  provider: LlmProvider,
+  statusCode: number,
+): boolean {
   return (
     statusCode === 401 ||
     statusCode === 403 ||

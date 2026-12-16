@@ -45,3 +45,17 @@ export type ReviewAiRequestedEventData = {
 export const reviewAiRequestedEvent = eventType("review/ai.requested", {
   schema: staticSchema<ReviewAiRequestedEventData>(),
 });
+
+export type ReviewVerificationRequestedEventData = {
+  reviewId: string;
+  repoId: string;
+  userId: string;
+  allowPlatformFallback?: boolean;
+};
+
+export const reviewVerificationRequestedEvent = eventType(
+  "review/verification.requested",
+  {
+    schema: staticSchema<ReviewVerificationRequestedEventData>(),
+  },
+);

@@ -6,6 +6,7 @@ import { getChunkStore } from "@/lib/indexing/repository";
 import { inngest } from "@/lib/inngest/client";
 import {
   reviewAiRequestedEvent,
+  reviewVerificationRequestedEvent,
   type ReviewAiRequestedEventData,
 } from "@/lib/inngest/events";
 import type { LoggerLike, StepRunnerLike } from "@/lib/inngest/functions/reindex-repo";
@@ -82,7 +83,7 @@ export const runAiPullRequestReview = inngest.createFunction(
     },
   },
   async ({ event, step, logger }) => {
-    return executeRunAiReview(
+    const result = await executeRunAiReview(
       {
         repoStore: getRepoStore(),
         reviewStore: getReviewStore(),
@@ -100,5 +101,24 @@ export const runAiPullRequestReview = inngest.createFunction(
         logger,
       },
     );
+
+    if (result.findings.length > 0) {
+      await step.sendEvent(
+        "enqueue-fix-verification",
+        reviewVerificationRequestedEvent.create(
+          {
+            reviewId: result.review.id,
+            repoId: result.review.repoId,
+            userId: event.data.userId,
+            ...(event.data.allowPlatformFallback !== undefined
+              ? { allowPlatformFallback: event.data.allowPlatformFallback }
+              : {}),
+          },
+          { id: `verify-review-${result.review.id}` },
+        ),
+      );
+    }
+
+    return result;
   },
 );

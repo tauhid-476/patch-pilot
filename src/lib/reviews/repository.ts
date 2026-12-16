@@ -74,6 +74,14 @@ export type FailReviewInput = {
   durationMs?: number | null;
 };
 
+export type UpdateFindingVerificationInput = {
+  findingId: string;
+  verificationStatus: VerificationStatus;
+  proposedDiff?: string | null;
+  sandboxLogs?: string | null;
+  attempts: number;
+};
+
 export type ReviewListItem = PrReviewRecord & {
   repoOwner: string;
   repoName: string;
@@ -113,6 +121,9 @@ export type ReviewStore = {
     input: CompleteReviewInput,
   ): Promise<{ review: PrReviewRecord; findings: ReviewFindingRecord[] }>;
   failReview(input: FailReviewInput): Promise<PrReviewRecord | null>;
+  updateFindingVerification(
+    input: UpdateFindingVerificationInput,
+  ): Promise<ReviewFindingRecord | null>;
   listFindingsByReview(reviewId: string): Promise<ReviewFindingRecord[]>;
   listReviewsByUser(
     userId: string,
@@ -310,6 +321,25 @@ export function createDrizzleReviewStore(db: Database): ReviewStore {
         .returning(reviewColumns);
 
       return updated ? normalizeReviewRow(updated) : null;
+    },
+
+    async updateFindingVerification(input) {
+      const [updated] = await db
+        .update(reviewFindings)
+        .set({
+          verificationStatus: input.verificationStatus,
+          ...(input.proposedDiff !== undefined
+            ? { proposedDiff: input.proposedDiff }
+            : {}),
+          ...(input.sandboxLogs !== undefined
+            ? { sandboxLogs: input.sandboxLogs }
+            : {}),
+          attempts: input.attempts,
+        })
+        .where(eq(reviewFindings.id, input.findingId))
+        .returning(findingColumns);
+
+      return updated ?? null;
     },
 
     async listFindingsByReview(reviewId) {
