@@ -14,6 +14,12 @@ const nextConfig: NextConfig = {
       "./node_modules/tree-sitter-javascript/*.wasm",
       "./node_modules/tree-sitter-python/*.wasm",
     ],
+    "/api/inngest/**": [
+      "./node_modules/web-tree-sitter/web-tree-sitter.wasm",
+      "./node_modules/tree-sitter-typescript/*.wasm",
+      "./node_modules/tree-sitter-javascript/*.wasm",
+      "./node_modules/tree-sitter-python/*.wasm",
+    ],
   },
   turbopack: {
     rules: {

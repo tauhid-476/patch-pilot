@@ -50,6 +50,13 @@
       "when": 1797436161600,
       "tag": "0006_condemned_victor_mancha",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797438128414,
+      "tag": "0007_old_gorilla_man",
+      "breakpoints": true
     }
   ]
 }

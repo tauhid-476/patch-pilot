@@ -355,6 +355,25 @@ export const reviewFindings = pgTable(
   (table) => [index("review_findings_review_id_idx").on(table.reviewId)],
 );
 
+export const webhookDeliveries = pgTable(
+  "webhook_deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    deliveryId: text("delivery_id").notNull(),
+    event: text("event").notNull(),
+    action: text("action"),
+    repositoryFullName: text("repository_full_name"),
+    commitSha: text("commit_sha"),
+    receivedAt: timestamp("received_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("webhook_deliveries_delivery_id_unique").on(table.deliveryId),
+    index("webhook_deliveries_received_at_idx").on(table.receivedAt),
+  ],
+);
+
 export type User = typeof user.$inferSelect;
 export type Session = typeof session.$inferSelect;
 export type Account = typeof account.$inferSelect;
@@ -373,3 +392,5 @@ export type PrReview = typeof prReviews.$inferSelect;
 export type NewPrReview = typeof prReviews.$inferInsert;
 export type ReviewFinding = typeof reviewFindings.$inferSelect;
 export type NewReviewFinding = typeof reviewFindings.$inferInsert;
+export type WebhookDelivery = typeof webhookDeliveries.$inferSelect;
+export type NewWebhookDelivery = typeof webhookDeliveries.$inferInsert;

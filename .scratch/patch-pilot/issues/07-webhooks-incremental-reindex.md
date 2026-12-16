@@ -4,13 +4,13 @@
 
 **Blocked by:** 05 (AST-aware chunking), 06 (Embeddings + hybrid search)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **TDD:** yes
 
-- [ ] Webhook rejects invalid HMAC and accepts valid ones
-- [ ] Duplicate deliveryIds are ignored (idempotent)
-- [ ] `push` to main triggers an Inngest re-index run
-- [ ] Only changed files are re-chunked/re-embedded; deleted files are removed
-- [ ] Repo status/lastIndexedCommit update after a run
-- [ ] Tests cover signature verification, dedupe, and hash-diff selection
+- [x] Webhook rejects invalid HMAC and accepts valid ones
+- [x] Duplicate deliveryIds are ignored (idempotent)
+- [x] `push` to main triggers an Inngest re-index run
+- [x] Only changed files are re-chunked/re-embedded; deleted files are removed
+- [x] Repo status/lastIndexedCommit update after a run
+- [x] Tests cover signature verification, dedupe, and hash-diff selection

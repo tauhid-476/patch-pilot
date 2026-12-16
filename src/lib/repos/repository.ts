@@ -75,6 +75,9 @@ export type RepoStore = {
     owner: string,
     name: string,
   ): Promise<RepositoryRecord | null>;
+  findRepositoryByGithubId?(
+    githubRepoId: number,
+  ): Promise<RepositoryRecord | null>;
   createRepository(input: CreateRepositoryInput): Promise<RepositoryRecord>;
   deleteRepository(userId: string, repoId: string): Promise<boolean>;
 };
@@ -266,6 +269,18 @@ export function createDrizzleRepoStore(db: Database): RepoStore {
         .where(
           and(eq(repositories.owner, owner), eq(repositories.name, name)),
         )
+        .limit(1);
+
+      if (!record) return null;
+      const [withCount] = await attachChunkCounts(db, [record]);
+      return withCount ?? null;
+    },
+
+    async findRepositoryByGithubId(githubRepoId) {
+      const [record] = await db
+        .select(repositoryColumns)
+        .from(repositories)
+        .where(eq(repositories.githubRepoId, githubRepoId))
         .limit(1);
 
       if (!record) return null;

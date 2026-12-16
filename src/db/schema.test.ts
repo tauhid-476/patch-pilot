@@ -12,6 +12,7 @@ import {
   userAiPreferences,
   userCredentials,
   verification,
+  webhookDeliveries,
 } from "./schema";
 
 function columnNames(table: Parameters<typeof getTableConfig>[0]) {
@@ -258,5 +259,27 @@ describe("database schema", () => {
     const accountFk = getTableConfig(account).foreignKeys[0];
     expect(sessionFk?.onDelete).toBe("cascade");
     expect(accountFk?.onDelete).toBe("cascade");
+  });
+
+  it("tracks webhook deliveries with a unique delivery_id index for dedupe", () => {
+    const config = getTableConfig(webhookDeliveries);
+
+    expect(config.name).toBe("webhook_deliveries");
+    expect(columnNames(webhookDeliveries)).toEqual(
+      expect.arrayContaining([
+        "id",
+        "delivery_id",
+        "event",
+        "action",
+        "repository_full_name",
+        "commit_sha",
+        "received_at",
+      ]),
+    );
+
+    const uniqueIndex = config.indexes.find(
+      (entry) => entry.config.name === "webhook_deliveries_delivery_id_unique",
+    );
+    expect(uniqueIndex?.config.unique).toBe(true);
   });
 });

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   GitHubAppNotConfiguredError,
   getGitHubAppConfig,
+  getGitHubWebhookSecret,
   isGitHubAppConfigured,
+  isGitHubWebhookConfigured,
   normalizePrivateKey,
 } from "./config";
 
@@ -42,5 +44,16 @@ describe("github app config", () => {
 
   it("throws GitHubAppNotConfiguredError when credentials are missing", () => {
     expect(() => getGitHubAppConfig({})).toThrow(GitHubAppNotConfiguredError);
+  });
+
+  it("reads and validates GITHUB_APP_WEBHOOK_SECRET", () => {
+    expect(isGitHubWebhookConfigured({})).toBe(false);
+    expect(getGitHubWebhookSecret({ GITHUB_APP_WEBHOOK_SECRET: "  " })).toBeNull();
+    expect(
+      isGitHubWebhookConfigured({ GITHUB_APP_WEBHOOK_SECRET: " whsec_123 " }),
+    ).toBe(true);
+    expect(
+      getGitHubWebhookSecret({ GITHUB_APP_WEBHOOK_SECRET: " whsec_123 " }),
+    ).toBe("whsec_123");
   });
 });

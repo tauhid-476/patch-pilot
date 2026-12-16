@@ -47,3 +47,16 @@ export function getGitHubAppConfig(
     slug,
   };
 }
+
+export function getGitHubWebhookSecret(
+  env: Record<string, string | undefined> = process.env,
+): string | null {
+  const secret = env.GITHUB_APP_WEBHOOK_SECRET?.trim();
+  return secret ? secret : null;
+}
+
+export function isGitHubWebhookConfigured(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return Boolean(getGitHubWebhookSecret(env));
+}
