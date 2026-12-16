@@ -225,3 +225,121 @@ describe("createOctokitGitHubClient.fetchPullRequestDiff", () => {
     );
   });
 });
+
+describe("createOctokitGitHubClient.createPullRequestReview", () => {
+  beforeEach(() => {
+    appRequestMock.mockReset();
+    installationRequestMock.mockReset();
+    getInstallationOctokitMock.mockReset();
+    getInstallationOctokitMock.mockResolvedValue({
+      request: installationRequestMock,
+    });
+  });
+
+  it("posts a PR review with inline suggestions using installation Octokit without calling createInstallationToken", async () => {
+    installationRequestMock.mockResolvedValueOnce({
+      data: {
+        id: 98765,
+        html_url: "https://github.com/octocat/demo/pull/42#pullrequestreview-98765",
+      },
+    });
+
+    const client = createOctokitGitHubClient({
+      appId: "123",
+      privateKey: "SUPER_SECRET_PRIVATE_KEY",
+    });
+
+    const result = await client.createPullRequestReview?.({
+      installationId: 5001,
+      owner: "octocat",
+      repo: "demo",
+      prNumber: 42,
+      commitId: "deadbeef123",
+      body: "## PatchPilot Review",
+      event: "COMMENT",
+      comments: [
+        {
+          path: "src/math.ts",
+          line: 2,
+          side: "RIGHT",
+          body: "Fix off-by-one",
+        },
+        {
+          path: "src/auth.ts",
+          startLine: 10,
+          line: 14,
+          side: "RIGHT",
+          startSide: "RIGHT",
+          body: "Validate token",
+        },
+      ],
+    });
+
+    expect(getInstallationOctokitMock).toHaveBeenCalledWith(5001);
+    expect(appRequestMock).not.toHaveBeenCalled();
+    expect(installationRequestMock).toHaveBeenCalledWith(
+      "POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews",
+      expect.objectContaining({
+        owner: "octocat",
+        repo: "demo",
+        pull_number: 42,
+        commit_id: "deadbeef123",
+        body: "## PatchPilot Review",
+        event: "COMMENT",
+        comments: [
+          {
+            path: "src/math.ts",
+            line: 2,
+            side: "RIGHT",
+            body: "Fix off-by-one",
+          },
+          {
+            path: "src/auth.ts",
+            line: 14,
+            side: "RIGHT",
+            start_line: 10,
+            start_side: "RIGHT",
+            body: "Validate token",
+          },
+        ],
+      }),
+    );
+    expect(result).toEqual({
+      reviewId: 98765,
+      htmlUrl: "https://github.com/octocat/demo/pull/42#pullrequestreview-98765",
+      commentsPosted: 2,
+    });
+  });
+
+  it("maps 422 validation errors and never logs private keys or bearer tokens", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    installationRequestMock.mockRejectedValueOnce(
+      Object.assign(
+        new Error("Unprocessable Entity: token ghs_leak_attempt_1234567890"),
+        { status: 422 },
+      ),
+    );
+
+    const client = createOctokitGitHubClient({
+      appId: "123",
+      privateKey: "PRIVATE_KEY_SECRET_ABC",
+    });
+
+    await expect(
+      client.createPullRequestReview?.({
+        installationId: 5001,
+        owner: "octocat",
+        repo: "demo",
+        prNumber: 42,
+        commitId: "deadbeef123",
+        body: "## PatchPilot Review",
+      }),
+    ).rejects.toMatchObject({ name: "GitHubApiError", status: 422 });
+
+    const logged = errorSpy.mock.calls.flat().join("\n");
+    expect(logged).toContain("create_pull_request_review");
+    expect(logged).not.toContain("ghs_leak_attempt_1234567890");
+    expect(logged).not.toContain("PRIVATE_KEY_SECRET_ABC");
+    errorSpy.mockRestore();
+  });
+});

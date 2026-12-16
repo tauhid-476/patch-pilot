@@ -53,6 +53,32 @@ export type FetchPullRequestDiffParams = {
   prNumber: number;
 };
 
+export type PullRequestReviewCommentInput = {
+  path: string;
+  line: number;
+  startLine?: number;
+  side?: "LEFT" | "RIGHT";
+  startSide?: "LEFT" | "RIGHT";
+  body: string;
+};
+
+export type CreatePullRequestReviewParams = {
+  installationId: number;
+  owner: string;
+  repo: string;
+  prNumber: number;
+  commitId: string;
+  body: string;
+  event?: "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
+  comments?: readonly PullRequestReviewCommentInput[];
+};
+
+export type CreatePullRequestReviewResult = {
+  reviewId: number;
+  htmlUrl: string | null;
+  commentsPosted: number;
+};
+
 export type GitHubRepoFile = {
   path: string;
   content: string;
@@ -78,6 +104,9 @@ export type GitHubAppClient = {
   ): Promise<GitHubRepoSnapshot>;
   fetchPullRequestDiff(params: FetchPullRequestDiffParams): Promise<string>;
   createInstallationToken?(installationId: number): Promise<string>;
+  createPullRequestReview?(
+    params: CreatePullRequestReviewParams,
+  ): Promise<CreatePullRequestReviewResult>;
 };
 
 export class GitHubApiError extends Error {
@@ -185,6 +214,12 @@ function toGitHubApiError(operation: string, error: unknown): GitHubApiError {
     return new GitHubApiError(
       "GitHub App authentication failed or lacks permission.",
       status,
+    );
+  }
+  if (status === 422) {
+    return new GitHubApiError(
+      "GitHub rejected the pull request review payload (HTTP 422).",
+      422,
     );
   }
   if (status === 429) {
@@ -484,6 +519,56 @@ export function createOctokitGitHubClient(
         return token;
       } catch (error) {
         throw toGitHubApiError("create_installation_token", error);
+      }
+    },
+
+    async createPullRequestReview(params) {
+      try {
+        const installationOctokit = await app.getInstallationOctokit(
+          params.installationId,
+        );
+
+        const formattedComments = (params.comments ?? []).map((comment) => ({
+          path: comment.path,
+          line: comment.line,
+          side: comment.side ?? ("RIGHT" as const),
+          ...(comment.startLine !== undefined && comment.startLine < comment.line
+            ? {
+                start_line: comment.startLine,
+                start_side: comment.startSide ?? comment.side ?? ("RIGHT" as const),
+              }
+            : {}),
+          body: comment.body,
+        }));
+
+        const response = await installationOctokit.request(
+          "POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews",
+          {
+            owner: params.owner,
+            repo: params.repo,
+            pull_number: params.prNumber,
+            commit_id: params.commitId,
+            body: params.body,
+            event: params.event ?? "COMMENT",
+            ...(formattedComments.length > 0
+              ? { comments: formattedComments }
+              : {}),
+            request: { signal: AbortSignal.timeout(timeoutMs) },
+          },
+        );
+
+        const data = response.data as {
+          id?: number;
+          html_url?: string;
+        } | null;
+
+        return {
+          reviewId: typeof data?.id === "number" ? data.id : 0,
+          htmlUrl: typeof data?.html_url === "string" ? data.html_url : null,
+          commentsPosted: formattedComments.length,
+        };
+      } catch (error) {
+        throw toGitHubApiError("create_pull_request_review", error);
       }
     },
   };

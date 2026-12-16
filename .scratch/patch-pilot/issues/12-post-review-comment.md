@@ -4,13 +4,13 @@
 
 **Blocked by:** 11 (Verified fix loop)
 
-**Status:** ready-for-agent
+**Status:** done
 
 **TDD:** partial
 
-- [ ] A formatted review comment is posted to the PR
-- [ ] Passing patches carry the "Verified in E2B Sandbox" badge; failing ones are labeled clearly
-- [ ] Inline suggestions render correctly
-- [ ] GitHub token is never sent to the LLM or written to logs
-- [ ] Posting failure is logged and does not corrupt review state
-- [ ] Tests cover comment formatting and the token-safety assertion
+- [x] A formatted review comment is posted to the PR
+- [x] Passing patches carry the "Verified in E2B Sandbox" badge; failing ones are labeled clearly
+- [x] Inline suggestions render correctly
+- [x] GitHub token is never sent to the LLM or written to logs
+- [x] Posting failure is logged and does not corrupt review state
+- [x] Tests cover comment formatting and the token-safety assertion

@@ -59,3 +59,16 @@ export const reviewVerificationRequestedEvent = eventType(
     schema: staticSchema<ReviewVerificationRequestedEventData>(),
   },
 );
+
+export type ReviewCommentRequestedEventData = {
+  reviewId: string;
+  repoId: string;
+  userId: string;
+};
+
+export const reviewCommentRequestedEvent = eventType(
+  "review/comment.requested",
+  {
+    schema: staticSchema<ReviewCommentRequestedEventData>(),
+  },
+);

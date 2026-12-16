@@ -4,6 +4,7 @@ import { getCredentialRepository } from "@/lib/credentials/repository";
 import { getGitHubAppClient } from "@/lib/github/client";
 import { inngest } from "@/lib/inngest/client";
 import {
+  reviewCommentRequestedEvent,
   reviewVerificationRequestedEvent,
   type ReviewVerificationRequestedEventData,
 } from "@/lib/inngest/events";
@@ -113,10 +114,25 @@ export const verifyPullRequestFixes = inngest.createFunction(
         "verification_failed",
         message,
       ).catch(() => {});
+
+      if (originalData?.repoId && originalData?.userId) {
+        await inngest
+          .send(
+            reviewCommentRequestedEvent.create(
+              {
+                reviewId,
+                repoId: originalData.repoId,
+                userId: originalData.userId,
+              },
+              { id: `comment-review-${reviewId}` },
+            ),
+          )
+          .catch(() => {});
+      }
     },
   },
   async ({ event, step, logger }) => {
-    return executeVerifyReviewFindings(
+    const result = await executeVerifyReviewFindings(
       {
         repoStore: getRepoStore(),
         reviewStore: getReviewStore(),
@@ -133,5 +149,19 @@ export const verifyPullRequestFixes = inngest.createFunction(
         logger,
       },
     );
+
+    await step.sendEvent(
+      "enqueue-review-comment",
+      reviewCommentRequestedEvent.create(
+        {
+          reviewId: result.reviewId,
+          repoId: result.repoId,
+          userId: event.data.userId,
+        },
+        { id: `comment-review-${result.reviewId}` },
+      ),
+    );
+
+    return result;
   },
 );

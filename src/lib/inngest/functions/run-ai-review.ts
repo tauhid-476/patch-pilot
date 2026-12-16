@@ -6,6 +6,7 @@ import { getChunkStore } from "@/lib/indexing/repository";
 import { inngest } from "@/lib/inngest/client";
 import {
   reviewAiRequestedEvent,
+  reviewCommentRequestedEvent,
   reviewVerificationRequestedEvent,
   type ReviewAiRequestedEventData,
 } from "@/lib/inngest/events";
@@ -115,6 +116,18 @@ export const runAiPullRequestReview = inngest.createFunction(
               : {}),
           },
           { id: `verify-review-${result.review.id}` },
+        ),
+      );
+    } else {
+      await step.sendEvent(
+        "enqueue-review-comment",
+        reviewCommentRequestedEvent.create(
+          {
+            reviewId: result.review.id,
+            repoId: result.review.repoId,
+            userId: event.data.userId,
+          },
+          { id: `comment-review-${result.review.id}` },
         ),
       );
     }
