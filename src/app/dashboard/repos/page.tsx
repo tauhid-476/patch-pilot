@@ -7,6 +7,8 @@ import {
 import { getAiPreferencesRepository } from "@/lib/credentials/preferences-repository";
 import { getAiPreferences } from "@/lib/credentials/preferences-service";
 import type { EmbeddingProvider } from "@/lib/credentials/providers";
+import { getCredentialRepository } from "@/lib/credentials/repository";
+import { listCredentials } from "@/lib/credentials/service";
 import { GitHubApiError, getGitHubAppClient } from "@/lib/github/client";
 import { isGitHubAppConfigured } from "@/lib/github/config";
 import {
@@ -125,6 +127,7 @@ export default async function ReposPage({
   let repositories: PublicRepository[] = [];
   let installations: PublicInstallation[] = [];
   let activeWorkspaceEmbeddingProvider: EmbeddingProvider = "openai";
+  let hasE2bCredential = false;
   let loadError: string | null = null;
 
   const store = getRepoStore();
@@ -170,14 +173,19 @@ export default async function ReposPage({
   }
 
   try {
-    const [repoList, installationResult, preferences] = await Promise.all([
-      listConnectedRepositories(store, session.user.id),
-      listUserInstallations(store, session.user.id),
-      getAiPreferences(getAiPreferencesRepository(), session.user.id),
-    ]);
+    const [repoList, installationResult, preferences, credentials] =
+      await Promise.all([
+        listConnectedRepositories(store, session.user.id),
+        listUserInstallations(store, session.user.id),
+        getAiPreferences(getAiPreferencesRepository(), session.user.id),
+        listCredentials(getCredentialRepository(), session.user.id).catch(
+          () => [],
+        ),
+      ]);
     repositories = repoList;
     installations = installationResult.installations;
     activeWorkspaceEmbeddingProvider = preferences.embeddingProvider;
+    hasE2bCredential = credentials.some((cred) => cred.provider === "e2b");
   } catch {
     logGitHubEvent("repos.page_load_failed");
     loadError =
@@ -248,6 +256,7 @@ export default async function ReposPage({
       initialAccessibleError={initialAccessibleError}
       initialChunks={initialChunks}
       activeWorkspaceEmbeddingProvider={activeWorkspaceEmbeddingProvider}
+      hasE2bCredential={hasE2bCredential}
       githubAppConfigured={githubAppConfigured}
       loadError={loadError}
       installBanner={installBanner}

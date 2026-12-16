@@ -20,6 +20,7 @@ import {
 import { CornerMarks, SectionLabel } from "@/components/brand/blueprint";
 import { ChunkBrowser } from "@/components/repos/chunk-browser";
 import { HybridSearchPanel } from "@/components/repos/hybrid-search-panel";
+import { SandboxSmokeTestPanel } from "@/components/repos/sandbox-smoke-test-panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -90,6 +91,7 @@ export type ReposManagerProps = {
   initialAccessibleError?: string | null;
   initialChunks?: RepoChunksResponse | null;
   activeWorkspaceEmbeddingProvider?: EmbeddingProvider;
+  hasE2bCredential?: boolean;
   githubAppConfigured: boolean;
   loadError?: string | null;
   installBanner?: InstallBanner | null;
@@ -176,6 +178,7 @@ export function ReposManager({
   initialAccessibleError = null,
   initialChunks = null,
   activeWorkspaceEmbeddingProvider = "openai",
+  hasE2bCredential = true,
   githubAppConfigured,
   loadError = null,
   installBanner = null,
@@ -780,6 +783,13 @@ export function ReposManager({
             onTriggerIndex={handleIndexRepo}
             indexingRepoId={indexingRepoId}
             activeWorkspaceEmbeddingProvider={activeWorkspaceEmbeddingProvider}
+          />
+
+          <SandboxSmokeTestPanel
+            repositories={repositories}
+            selectedRepoId={selectedBrowserRepoId}
+            onSelectRepo={setSelectedBrowserRepoId}
+            hasE2bCredential={hasE2bCredential}
           />
 
           <ChunkBrowser

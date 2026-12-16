@@ -206,4 +206,22 @@ describe("createOctokitGitHubClient.fetchPullRequestDiff", () => {
       }),
     ).rejects.toMatchObject({ name: "GitHubApiError", status: 404 });
   });
+
+  it("creates an installation access token for sandbox cloning", async () => {
+    appRequestMock.mockResolvedValueOnce({
+      data: { token: "ghs_test_install_token" },
+    });
+
+    const client = createOctokitGitHubClient({
+      appId: "123",
+      privateKey: "pem",
+    });
+
+    const token = await client.createInstallationToken?.(5001);
+    expect(token).toBe("ghs_test_install_token");
+    expect(appRequestMock).toHaveBeenCalledWith(
+      "POST /app/installations/{installation_id}/access_tokens",
+      expect.objectContaining({ installation_id: 5001 }),
+    );
+  });
 });

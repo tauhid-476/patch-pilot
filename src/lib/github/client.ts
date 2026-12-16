@@ -77,6 +77,7 @@ export type GitHubAppClient = {
     params: FetchRepositoryFilesParams,
   ): Promise<GitHubRepoSnapshot>;
   fetchPullRequestDiff(params: FetchPullRequestDiffParams): Promise<string>;
+  createInstallationToken?(installationId: number): Promise<string>;
 };
 
 export class GitHubApiError extends Error {
@@ -461,6 +462,28 @@ export function createOctokitGitHubClient(
         return typeof response.data === "string" ? response.data : "";
       } catch (error) {
         throw toGitHubApiError("fetch_pull_request_diff", error);
+      }
+    },
+
+    async createInstallationToken(installationId) {
+      try {
+        const response = await app.octokit.request(
+          "POST /app/installations/{installation_id}/access_tokens",
+          {
+            installation_id: installationId,
+            request: { signal: AbortSignal.timeout(timeoutMs) },
+          },
+        );
+        const token = (response.data as { token?: string } | null)?.token;
+        if (!token) {
+          throw new GitHubApiError(
+            "GitHub did not return an installation access token.",
+            502,
+          );
+        }
+        return token;
+      } catch (error) {
+        throw toGitHubApiError("create_installation_token", error);
       }
     },
   };

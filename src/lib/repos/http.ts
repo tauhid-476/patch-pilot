@@ -13,6 +13,11 @@ import {
   RepositoryNotFoundError,
   RepositoryValidationError,
 } from "@/lib/repos/service";
+import { SandboxAuthError, SandboxUnavailableError } from "@/lib/sandbox/client";
+import {
+  MissingE2bKeyError,
+  SandboxValidationError,
+} from "@/lib/sandbox/harness";
 import { getServerSession } from "@/lib/session";
 
 const NO_STORE = { "cache-control": "no-store" };
@@ -62,7 +67,10 @@ export function mapRepoErrorResponse(error: unknown, fallbackMessage: string) {
   if (error instanceof GitHubAppNotConfiguredError) {
     return githubAppNotConfiguredResponse();
   }
-  if (error instanceof RepositoryValidationError) {
+  if (
+    error instanceof RepositoryValidationError ||
+    error instanceof SandboxValidationError
+  ) {
     return jsonError(error.message, 400);
   }
   if (error instanceof InstallationAccessError) {
@@ -79,9 +87,14 @@ export function mapRepoErrorResponse(error: unknown, fallbackMessage: string) {
   }
   if (
     error instanceof EmbeddingsConfigurationError ||
-    error instanceof EmbeddingsKeyError
+    error instanceof EmbeddingsKeyError ||
+    error instanceof MissingE2bKeyError ||
+    error instanceof SandboxAuthError
   ) {
     return jsonError(error.message, 422);
+  }
+  if (error instanceof SandboxUnavailableError) {
+    return jsonError(error.message, error.status);
   }
   if (error instanceof EmbeddingsProviderError) {
     return jsonError(error.message, error.status);
