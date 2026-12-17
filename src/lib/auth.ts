@@ -28,6 +28,12 @@ function createAuthInstance() {
       provider: "pg",
       schema,
     }),
+    session: {
+      cookieCache: {
+        enabled: true,
+        maxAge: 5 * 60,
+      },
+    },
     socialProviders: {
       github: {
         clientId: process.env.GITHUB_CLIENT_ID ?? "",

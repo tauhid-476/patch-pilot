@@ -252,13 +252,6 @@ export function Hero() {
                   <span className="size-1 bg-signal-600" />
                   Bring your own keys
                 </span>
-                <Link
-                  href="/dashboard/reviews"
-                  className="inline-flex items-center gap-1.5 text-paper-ink underline decoration-signal-500 underline-offset-4 transition-colors hover:text-signal-600"
-                >
-                  Try 1-Click Demo
-                  <ArrowRight className="size-3" />
-                </Link>
               </div>
             </div>
 

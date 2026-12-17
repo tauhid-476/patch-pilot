@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { CornerMarks, SectionLabel } from "@/components/brand/blueprint";
-import { DemoRunButton } from "@/components/demo/demo-run-button";
+import { SectionLabel } from "@/components/brand/blueprint";
 import { logCredentialEvent } from "@/lib/credentials/log";
 import { getCredentialRepository } from "@/lib/credentials/repository";
 import { listCredentials } from "@/lib/credentials/service";
@@ -65,14 +64,6 @@ export default async function DashboardPage() {
             </span>
           </p>
         </div>
-
-        <Link
-          href="/health"
-          className="btn-hex inline-flex h-9 w-fit items-center gap-2 bg-ink-850 px-5 font-mono text-[11px] uppercase tracking-[0.14em] text-paper-50 transition-colors hover:bg-ink-800"
-        >
-          System health
-          <ArrowRight className="size-3.5" />
-        </Link>
       </div>
 
       {/* 4-cell Metrics Bar */}
@@ -93,34 +84,6 @@ export default async function DashboardPage() {
             </p>
           </div>
         ))}
-      </section>
-
-      {/* 1-Click Demo Mode */}
-      <section
-        aria-label="1-Click Demo Mode"
-        className="relative border border-signal-400/25 bg-ink-900 p-6"
-      >
-        <CornerMarks className="text-signal-400/60" />
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="max-w-2xl space-y-2">
-            <p className="mono-label text-[10px] text-signal-400">
-              [ 1-Click Demo Mode · No GitHub App or BYOK Keys Required ]
-            </p>
-            <h2 className="text-lg font-medium tracking-[-0.02em] text-paper-50">
-              Run the full AI review + E2B sandbox verification pipeline
-            </h2>
-            <p className="text-sm leading-relaxed text-ink-400">
-              Seeds{" "}
-              <span className="font-mono text-xs text-ink-200">
-                patchpilot-demo/checkout-guard
-              </span>{" "}
-              with an intentional discount calculation bug and a Vitest suite
-              (1 passing, 1 failing), reviews PR #1 with platform fallback keys,
-              and verifies the fix inside an isolated E2B Firecracker microVM.
-            </p>
-          </div>
-          <DemoRunButton size="default" />
-        </div>
       </section>
 
       <section className="grid gap-5 md:grid-cols-3">

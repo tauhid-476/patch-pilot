@@ -1,5 +1,7 @@
+import { cache } from "react";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { getSessionCookie } from "better-auth/cookies";
 import { getAuth } from "@/lib/auth";
 
 export type SessionData = NonNullable<
@@ -8,15 +10,20 @@ export type SessionData = NonNullable<
 
 /**
  * Reads the current authenticated session from request headers on the server.
- * Fails closed (`null`) when `DATABASE_URL` is unset or lookup fails.
+ * Memoized per request with `React.cache()`, fast-paths when no session cookie
+ * is present, and fails closed (`null`) when `DATABASE_URL` is unset or lookup fails.
  */
-export async function getServerSession(): Promise<SessionData | null> {
+export const getServerSession = cache(async (): Promise<SessionData | null> => {
   if (!process.env.DATABASE_URL) {
     return null;
   }
 
   try {
     const headerStore = await headers();
+    if (!getSessionCookie(headerStore)) {
+      return null;
+    }
+
     const session = await getAuth().api.getSession({
       headers: headerStore,
     });
@@ -24,7 +31,7 @@ export async function getServerSession(): Promise<SessionData | null> {
   } catch {
     return null;
   }
-}
+});
 
 export type RequireSessionDeps = {
   readSession?: () => Promise<SessionData | null>;

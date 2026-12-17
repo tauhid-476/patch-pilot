@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   Braces,
@@ -18,7 +18,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { CornerMarks, SectionLabel } from "@/components/brand/blueprint";
-import { DemoRunButton } from "@/components/demo/demo-run-button";
 import { ChunkBrowser } from "@/components/repos/chunk-browser";
 import { HybridSearchPanel } from "@/components/repos/hybrid-search-panel";
 import { SandboxSmokeTestPanel } from "@/components/repos/sandbox-smoke-test-panel";
@@ -197,10 +196,19 @@ export function ReposManager({
   const [accessibleError, setAccessibleError] = useState<string | null>(
     initialAccessibleError,
   );
+  const shouldAutoLoadInitial = Boolean(
+    githubAppConfigured &&
+      installBanner?.kind === "success" &&
+      initialInstallationId &&
+      initialAccessibleRepos.length === 0 &&
+      !initialAccessibleError,
+  );
   const [addDialogOpen, setAddDialogOpen] = useState(
     Boolean(githubAppConfigured && installBanner?.kind === "success"),
   );
-  const [loadingAccessible, setLoadingAccessible] = useState(false);
+  const [loadingAccessible, setLoadingAccessible] = useState(
+    shouldAutoLoadInitial,
+  );
   const [syncingInstallations, setSyncingInstallations] = useState(false);
   const [connectingRepoId, setConnectingRepoId] = useState<number | null>(null);
   const [indexingRepoId, setIndexingRepoId] = useState<string | null>(null);
@@ -254,6 +262,38 @@ export function ReposManager({
       setLoadingAccessible(false);
     }
   }
+
+  useEffect(() => {
+    if (!shouldAutoLoadInitial || !initialInstallationId) {
+      return;
+    }
+
+    const controller = new AbortController();
+    fetchJson<{
+      installation: PublicInstallation;
+      repositories: AccessibleRepository[];
+    }>(`/api/github/installations/${initialInstallationId}/repositories`, {
+      signal: controller.signal,
+    })
+      .then((data) => {
+        setAccessibleRepos(data.repositories);
+        setLoadingAccessible(false);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return;
+        }
+        setAccessibleRepos([]);
+        setAccessibleError(
+          error instanceof Error
+            ? error.message
+            : "Could not load accessible repositories from GitHub.",
+        );
+        setLoadingAccessible(false);
+      });
+
+    return () => controller.abort();
+  }, [shouldAutoLoadInitial, initialInstallationId]);
 
   async function handleOpenAddDialog() {
     setActionError(null);
@@ -631,14 +671,9 @@ export function ReposManager({
                       Install GitHub App
                     </a>
                   )}
-                  <DemoRunButton variant="outline" size="default" />
                 </div>
               </EmptyContent>
-            ) : (
-              <EmptyContent>
-                <DemoRunButton size="default" />
-              </EmptyContent>
-            )}
+            ) : null}
           </Empty>
         ) : (
           <div className="overflow-hidden rounded-lg border border-paper/10 bg-ink-900">

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, or, sql } from "drizzle-orm";
 import { getDb, type Database } from "@/db";
 import {
   prReviews,
@@ -210,24 +210,27 @@ export function createDrizzleReviewStore(db: Database): ReviewStore {
     },
 
     async findUserReviewById(userId, reviewId) {
-      const [row] = await db
-        .select({
-          ...reviewColumns,
-          repoOwner: repositories.owner,
-          repoName: repositories.name,
-          repoStatus: repositories.status,
-          repoLastIndexedCommit: repositories.lastIndexedCommit,
-        })
-        .from(prReviews)
-        .innerJoin(repositories, eq(prReviews.repoId, repositories.id))
-        .where(and(eq(prReviews.id, reviewId), eq(repositories.userId, userId)))
-        .limit(1);
+      const [[row], findings] = await Promise.all([
+        db
+          .select({
+            ...reviewColumns,
+            repoOwner: repositories.owner,
+            repoName: repositories.name,
+            repoStatus: repositories.status,
+            repoLastIndexedCommit: repositories.lastIndexedCommit,
+          })
+          .from(prReviews)
+          .innerJoin(repositories, eq(prReviews.repoId, repositories.id))
+          .where(
+            and(eq(prReviews.id, reviewId), eq(repositories.userId, userId)),
+          )
+          .limit(1),
+        this.listFindingsByReview(reviewId),
+      ]);
 
       if (!row) {
         return null;
       }
-
-      const findings = await this.listFindingsByReview(row.id);
 
       return {
         ...normalizeReviewRow(row),
@@ -414,6 +417,7 @@ export function createDrizzleReviewStore(db: Database): ReviewStore {
           ...reviewColumns,
           repoOwner: repositories.owner,
           repoName: repositories.name,
+          findingsCount: sql<number>`(select count(*)::int from ${reviewFindings} where ${reviewFindings.reviewId} = ${prReviews.id})`,
         })
         .from(prReviews)
         .innerJoin(repositories, eq(prReviews.repoId, repositories.id))
@@ -421,33 +425,11 @@ export function createDrizzleReviewStore(db: Database): ReviewStore {
         .orderBy(desc(prReviews.createdAt))
         .limit(limit);
 
-      if (rows.length === 0) {
-        return [];
-      }
-
-      const findingCounts = await db
-        .select({
-          reviewId: reviewFindings.reviewId,
-          total: count(),
-        })
-        .from(reviewFindings)
-        .where(
-          inArray(
-            reviewFindings.reviewId,
-            rows.map((row) => row.id),
-          ),
-        )
-        .groupBy(reviewFindings.reviewId);
-
-      const countMap = new Map(
-        findingCounts.map((entry) => [entry.reviewId, Number(entry.total)]),
-      );
-
       return rows.map((row) => ({
         ...normalizeReviewRow(row),
         repoOwner: row.repoOwner,
         repoName: row.repoName,
-        findingsCount: countMap.get(row.id) ?? 0,
+        findingsCount: Number(row.findingsCount ?? 0),
       }));
     },
 

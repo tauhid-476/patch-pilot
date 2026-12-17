@@ -1,19 +1,20 @@
-import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import postgres from "postgres";
+import { attachDatabasePool } from "@vercel/functions";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 import * as schema from "./schema";
 
-export type Database = PostgresJsDatabase<typeof schema>;
+export type Database = NodePgDatabase<typeof schema>;
 
 type DbGlobal = {
-  patchpilotSql?: ReturnType<typeof postgres>;
+  patchpilotPool?: Pool;
   patchpilotDb?: Database;
 };
 
-// Reuse the pool across HMR reloads in development.
+// Reuse the pool across HMR reloads in development and warm serverless invocations.
 const globalForDb = globalThis as unknown as DbGlobal;
 
 /**
- * Returns a lazily-created Drizzle client backed by postgres.js.
+ * Returns a lazily-created Drizzle client backed by node-postgres (`pg.Pool`).
  *
  * Throws when `DATABASE_URL` is missing so callers (health check, jobs) can
  * report a degraded state instead of crashing at import time. This keeps
@@ -30,17 +31,18 @@ export function getDb(): Database {
   }
 
   // DATABASE_URL should be the Neon pooled connection string (-pooler host).
-  // prepare: false keeps queries compatible with PgBouncer transaction pooling.
-  const sql = postgres(url, {
+  // attachDatabasePool lets Vercel Fluid Compute reuse and cleanly drain idle connections.
+  const pool = new Pool({
+    connectionString: url,
     max: 5,
-    idle_timeout: 20,
-    connect_timeout: 5,
-    prepare: false,
+    idleTimeoutMillis: 20_000,
+    connectionTimeoutMillis: 5_000,
   });
+  attachDatabasePool(pool);
 
-  const db = drizzle(sql, { schema });
+  const db = drizzle(pool, { schema });
 
-  globalForDb.patchpilotSql = sql;
+  globalForDb.patchpilotPool = pool;
   globalForDb.patchpilotDb = db;
 
   return db;
@@ -48,11 +50,11 @@ export function getDb(): Database {
 
 /** Closes the pool. Useful in tests and scripts. */
 export async function closeDb(): Promise<void> {
-  const sql = globalForDb.patchpilotSql;
-  globalForDb.patchpilotSql = undefined;
+  const pool = globalForDb.patchpilotPool;
+  globalForDb.patchpilotPool = undefined;
   globalForDb.patchpilotDb = undefined;
-  if (sql) {
-    await sql.end({ timeout: 5 });
+  if (pool) {
+    await pool.end();
   }
 }
 

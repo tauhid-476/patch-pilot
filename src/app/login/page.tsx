@@ -96,13 +96,6 @@ export default async function LoginPage() {
           <span className="font-mono uppercase tracking-[0.12em]">
             © 2026 PatchPilot
           </span>
-          <Link
-            href="/health"
-            className="inline-flex items-center gap-2 font-mono uppercase tracking-[0.12em] transition-colors hover:text-paper-50"
-          >
-            <span className="size-1.5 rounded-full bg-signal-400" />
-            System status
-          </Link>
           <span className="hidden xl:inline">
             Terms of Use · Privacy Policy
           </span>

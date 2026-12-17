@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Activity,
   FolderGit2,
   GitPullRequest,
   LayoutDashboard,
@@ -18,7 +17,6 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarSeparator,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
@@ -60,8 +58,6 @@ const navItems: readonly NavItem[] = [
 export function SidebarNav() {
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
-
-  const healthActive = pathname.startsWith("/health");
 
   return (
     <>
@@ -133,34 +129,6 @@ export function SidebarNav() {
                 </SidebarMenuItem>
               );
             })}
-          </SidebarMenu>
-        </SidebarGroupContent>
-      </SidebarGroup>
-
-      <SidebarSeparator className="mx-0 bg-paper/10" />
-
-      <SidebarGroup className="px-2 py-3">
-        <SidebarGroupContent>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                isActive={healthActive}
-                tooltip="System health"
-                render={
-                  <Link
-                    href="/health"
-                    aria-current={healthActive ? "page" : undefined}
-                    onClick={() => setOpenMobile(false)}
-                  />
-                }
-                className="h-8 rounded-none px-3 text-xs text-ink-400 hover:bg-ink-850 hover:text-paper-50 group-data-[collapsible=icon]:justify-center"
-              >
-                <Activity className="size-3.5 text-signal-400" />
-                <span className="group-data-[collapsible=icon]:hidden">
-                  System health
-                </span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>

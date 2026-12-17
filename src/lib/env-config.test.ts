@@ -96,7 +96,8 @@ describe("environment configuration & Neon setup", () => {
   it("configures pooled runtime + direct migrations with pgvector extension and indexes", () => {
     const dbIndex = readFileSync(path.join(ROOT, "src/db/index.ts"), "utf8");
     expect(dbIndex).toContain("process.env.DATABASE_URL");
-    expect(dbIndex).toContain("prepare: false");
+    expect(dbIndex).toContain("new Pool");
+    expect(dbIndex).toContain("attachDatabasePool");
 
     const drizzleConfig = readFileSync(
       path.join(ROOT, "drizzle.config.ts"),

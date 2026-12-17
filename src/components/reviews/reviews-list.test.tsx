@@ -114,7 +114,7 @@ describe("ReviewsList", () => {
 
     expect(html).toContain("No pull request reviews yet");
     expect(html).toContain("Connect repository");
-    expect(html).toContain("Run 1-Click Demo");
+    expect(html).not.toContain("Run 1-Click Demo");
   });
 
   it("renders summary, token/cost metrics, and failure error messages when populated", () => {

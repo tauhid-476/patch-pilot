@@ -20,7 +20,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { CornerMarks, SectionLabel } from "@/components/brand/blueprint";
-import { DemoRunButton } from "@/components/demo/demo-run-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -506,8 +505,6 @@ export function ReviewsList({
             />
             {refreshing ? "Refreshing..." : "Refresh"}
           </Button>
-
-          <DemoRunButton size="sm" />
         </div>
       </div>
 
@@ -575,9 +572,8 @@ export function ReviewsList({
           </EmptyHeader>
           <EmptyContent>
             {reviews.length === 0 ? (
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <DemoRunButton size="default" />
-                {connectedRepoCount === 0 ? (
+              connectedRepoCount === 0 ? (
+                <div className="flex flex-wrap items-center justify-center gap-3">
                   <Link
                     href="/dashboard/repos"
                     className={buttonVariants({ variant: "outline" })}
@@ -585,8 +581,8 @@ export function ReviewsList({
                     <FolderGit2 className="size-3.5" />
                     Connect repository
                   </Link>
-                ) : null}
-              </div>
+                </div>
+              ) : null
             ) : statusFilter !== "all" ? (
               <Button
                 type="button"

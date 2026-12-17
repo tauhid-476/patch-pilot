@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
 import type { EmbeddingProvider } from "@/lib/credentials/types";
 import { getDb, type Database } from "@/db";
 import {
@@ -110,40 +110,14 @@ const repositoryColumns = {
   isDemo: repositories.isDemo,
   status: repositories.status,
   createdAt: repositories.createdAt,
+  chunkCount: sql<number>`(select count(*)::int from ${codeChunks} where ${codeChunks.repoId} = ${repositories.id})`,
 };
 
-type RawRepositoryRow = Omit<RepositoryRecord, "chunkCount">;
-
-async function attachChunkCounts(
-  db: Database,
-  rows: RawRepositoryRow[],
-): Promise<RepositoryRecord[]> {
-  if (rows.length === 0) {
-    return [];
-  }
-
-  const countRows = await db
-    .select({
-      repoId: codeChunks.repoId,
-      total: count(),
-    })
-    .from(codeChunks)
-    .where(
-      inArray(
-        codeChunks.repoId,
-        rows.map((row) => row.id),
-      ),
-    )
-    .groupBy(codeChunks.repoId);
-
-  const countMap = new Map(
-    countRows.map((entry) => [entry.repoId, Number(entry.total)]),
-  );
-
-  return rows.map((row) => ({
+function normalizeRepositoryRow(row: RepositoryRecord): RepositoryRecord {
+  return {
     ...row,
-    chunkCount: countMap.get(row.id) ?? 0,
-  }));
+    chunkCount: Number(row.chunkCount ?? 0),
+  };
 }
 
 export function createDrizzleRepoStore(db: Database): RepoStore {
@@ -240,7 +214,7 @@ export function createDrizzleRepoStore(db: Database): RepoStore {
         .where(eq(repositories.userId, userId))
         .orderBy(desc(repositories.createdAt));
 
-      return attachChunkCounts(db, rows);
+      return rows.map(normalizeRepositoryRow);
     },
 
     async countRepositories(userId) {
@@ -261,9 +235,7 @@ export function createDrizzleRepoStore(db: Database): RepoStore {
         )
         .limit(1);
 
-      if (!record) return null;
-      const [withCount] = await attachChunkCounts(db, [record]);
-      return withCount ?? null;
+      return record ? normalizeRepositoryRow(record) : null;
     },
 
     async findRepositoryByOwnerName(owner, name) {
@@ -279,9 +251,7 @@ export function createDrizzleRepoStore(db: Database): RepoStore {
         )
         .limit(1);
 
-      if (!record) return null;
-      const [withCount] = await attachChunkCounts(db, [record]);
-      return withCount ?? null;
+      return record ? normalizeRepositoryRow(record) : null;
     },
 
     async findRepositoryByGithubId(githubRepoId) {
@@ -296,9 +266,7 @@ export function createDrizzleRepoStore(db: Database): RepoStore {
         )
         .limit(1);
 
-      if (!record) return null;
-      const [withCount] = await attachChunkCounts(db, [record]);
-      return withCount ?? null;
+      return record ? normalizeRepositoryRow(record) : null;
     },
 
     async findDemoRepositoryByUser(userId) {
@@ -311,9 +279,7 @@ export function createDrizzleRepoStore(db: Database): RepoStore {
         .orderBy(desc(repositories.createdAt))
         .limit(1);
 
-      if (!record) return null;
-      const [withCount] = await attachChunkCounts(db, [record]);
-      return withCount ?? null;
+      return record ? normalizeRepositoryRow(record) : null;
     },
 
     async createRepository(input) {
@@ -329,7 +295,21 @@ export function createDrizzleRepoStore(db: Database): RepoStore {
           isDemo: input.isDemo ?? false,
           status: input.status ?? "pending",
         })
-        .returning(repositoryColumns);
+        .returning({
+          id: repositories.id,
+          userId: repositories.userId,
+          installationId: repositories.installationId,
+          githubRepoId: repositories.githubRepoId,
+          owner: repositories.owner,
+          name: repositories.name,
+          defaultBranch: repositories.defaultBranch,
+          lastIndexedCommit: repositories.lastIndexedCommit,
+          embeddingProvider: repositories.embeddingProvider,
+          embeddingModel: repositories.embeddingModel,
+          isDemo: repositories.isDemo,
+          status: repositories.status,
+          createdAt: repositories.createdAt,
+        });
 
       if (!record) {
         throw new Error("Failed to connect repository");

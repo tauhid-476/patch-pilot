@@ -29,10 +29,10 @@ const columns: {
     ],
   },
   {
-    title: "System",
+    title: "Project",
     links: [
-      { label: "Health page", href: "/health" },
-      { label: "API health", href: "/api/health", external: true },
+      { label: "Dashboard", href: "/dashboard" },
+      { label: "Repositories", href: "/dashboard/repos" },
       {
         label: "GitHub",
         href: "https://github.com/tauhid-476/patch-pilot",
@@ -67,14 +67,6 @@ export function SiteFooter() {
                     </p>
                   </div>
                 </div>
-
-                <Link
-                  href="/health"
-                  className="mt-8 inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-paper-500 transition-colors hover:text-paper-ink"
-                >
-                  <span className="size-1.5 animate-pp-pulse rounded-full bg-signal-600" />
-                  View system status
-                </Link>
               </div>
 
               {columns.map((column) => (

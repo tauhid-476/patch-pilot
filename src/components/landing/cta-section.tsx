@@ -52,13 +52,7 @@ export function CtaSection() {
               </div>
 
               <p className="mono-label mt-8 text-[9px] text-ink-500">
-                GitHub App · BYOK keys ·{" "}
-                <Link
-                  href="/dashboard/reviews"
-                  className="text-signal-400 underline decoration-signal-400/50 underline-offset-4 transition-colors hover:text-signal-300"
-                >
-                  Try 1-Click Demo
-                </Link>
+                GitHub App · BYOK keys
               </p>
             </div>
 

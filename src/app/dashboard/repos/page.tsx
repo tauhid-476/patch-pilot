@@ -9,27 +9,20 @@ import { getAiPreferences } from "@/lib/credentials/preferences-service";
 import type { EmbeddingProvider } from "@/lib/credentials/providers";
 import { getCredentialRepository } from "@/lib/credentials/repository";
 import { listCredentials } from "@/lib/credentials/service";
-import { GitHubApiError, getGitHubAppClient } from "@/lib/github/client";
+import { getGitHubAppClient } from "@/lib/github/client";
 import { isGitHubAppConfigured } from "@/lib/github/config";
 import {
   INSTALL_PENDING_COOKIE,
   verifyPendingInstallCookie,
 } from "@/lib/github/install-state";
 import { logGitHubEvent } from "@/lib/github/log";
-import { getChunkStore } from "@/lib/indexing/repository";
-import {
-  getRepositoryChunks,
-  type RepoChunksResponse,
-} from "@/lib/indexing/service";
 import { getRepoStore } from "@/lib/repos/repository";
 import {
   InstallationAccessError,
   completeGitHubAppInstall,
-  listAccessibleRepositories,
   listConnectedRepositories,
   listUserInstallations,
   parsePositiveInt,
-  type AccessibleRepository,
   type PublicInstallation,
   type PublicRepository,
 } from "@/lib/repos/service";
@@ -198,63 +191,11 @@ export default async function ReposPage({
     installations[0]?.installationId ??
     null;
 
-  let initialAccessibleRepos: AccessibleRepository[] = [];
-  let initialAccessibleError: string | null = null;
-
-  if (githubAppConfigured && activeInstallationId && !loadError) {
-    try {
-      const result = await listAccessibleRepositories(
-        store,
-        getGitHubAppClient(),
-        session.user.id,
-        activeInstallationId,
-      );
-      initialAccessibleRepos = result.repositories;
-    } catch (error) {
-      logGitHubEvent("github.repos_page_accessible_failed", {
-        installationId: activeInstallationId,
-      });
-      initialAccessibleError =
-        error instanceof GitHubApiError ||
-        error instanceof InstallationAccessError
-          ? error.message
-          : "Could not load accessible repositories from GitHub.";
-    }
-  }
-
-  const initialBrowserRepo =
-    repositories.find((repo) => repo.chunkCount > 0) ?? repositories[0] ?? null;
-
-  let initialChunks: RepoChunksResponse | null = null;
-  if (initialBrowserRepo && !loadError) {
-    try {
-      initialChunks = await getRepositoryChunks(
-        {
-          repoStore: store,
-          chunkStore: getChunkStore(),
-        },
-        {
-          userId: session.user.id,
-          repoId: initialBrowserRepo.id,
-          limit: 30,
-          offset: 0,
-        },
-      );
-    } catch {
-      logGitHubEvent("repos.page_chunks_failed", {
-        repoId: initialBrowserRepo.id,
-      });
-    }
-  }
-
   return (
     <ReposManager
       initialRepositories={repositories}
       initialInstallations={installations}
       initialInstallationId={activeInstallationId}
-      initialAccessibleRepos={initialAccessibleRepos}
-      initialAccessibleError={initialAccessibleError}
-      initialChunks={initialChunks}
       activeWorkspaceEmbeddingProvider={activeWorkspaceEmbeddingProvider}
       hasE2bCredential={hasE2bCredential}
       githubAppConfigured={githubAppConfigured}
