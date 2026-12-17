@@ -1,0 +1,8 @@
+# Never upload local environment files or CLI state to Vercel deployments
+.env
+.env.*
+!.env.example
+.neon
+.vercel
+.agents
+skills-lock.json
